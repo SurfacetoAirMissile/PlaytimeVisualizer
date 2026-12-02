@@ -599,7 +599,9 @@ h1, h2, h3, p { margin-top: 0; }
 .chart-groups { display: grid; gap: 28px; }
 .chart-type-group { min-width: 0; }
 .display-chart-panel { min-width: 0; margin: 0; padding: 13px 15px 12px; border: 1px solid var(--line-soft); border-radius: 7px; background: var(--chart-background); }
-.display-chart-panel figcaption { overflow: hidden; margin-bottom: 10px; color: var(--text-soft); font-size: 11px; font-weight: 600; text-align: center; text-overflow: ellipsis; white-space: nowrap; }
+.display-chart-panel figcaption { display: flex; align-items: baseline; justify-content: center; gap: 5px; overflow: hidden; margin-bottom: 10px; color: var(--text-soft); font-size: 11px; font-weight: 600; text-align: center; white-space: nowrap; }
+.chart-caption-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.chart-caption-share { flex: 0 0 auto; color: var(--text-faint); font-size: 9px; font-weight: 400; }
 .chart-content { min-height: 56px; display: flex; align-items: center; justify-content: center; overflow: hidden; }
 .chart-display-grid[data-chart-group="bar"] { grid-template-columns: minmax(0, 1fr); }
 .display-chart-panel-bar { min-height: 104px; }
@@ -1363,9 +1365,10 @@ h1, h2, h3, p { margin-top: 0; }
   .share-dialog-actions, .share-output-actions { align-items: stretch; flex-direction: column; }
   .share-dialog-actions .button, .share-output-actions .button { width: 100%; }
   .game-limit-panel { align-items: stretch; flex-direction: column; gap: 12px; padding: 13px 14px; }
-  .game-limit-control { width: 100%; gap: 10px; }
+  .game-limit-control { width: 100%; gap: 6px; flex-wrap: wrap; }
   #display-limit-mode { min-width: 128px; padding-left: 6px; font-size: 9px; }
   #hours-limit { width: 82px; }
+  #game-limit { order: 5; flex: 1 0 100%; min-width: 0; margin-top: 2px; }
   .shared-game-comparison { padding: 14px 12px; }
   .selected-game-chart-card { padding: 12px 10px; }
   .selected-game-chart-header { align-items: stretch; flex-direction: column; gap: 10px; }

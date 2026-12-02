@@ -245,7 +245,8 @@ window.addEventListener("pagehide", () => {
 gameLimitInput.addEventListener("input", () => {
   const selectedLimit = Number(gameLimitInput.value);
   const limit = selectedLimit >= Number(gameLimitInput.max) ? null : selectedLimit;
-  gameLimit = limit;
+  if (displayLimitMode === "hours") hoursLimit = limit;
+  else gameLimit = limit;
   syncSharedLimitSettings();
   void renderDatasets();
 });
@@ -872,13 +873,13 @@ async function renderDatasets() {
   const sliderMax = displayLimitMode === "hours" ? hoursSliderMax : Math.max(1, maxGameCount);
   const selectedLimit = displayLimitMode === "hours" ? hoursLimit : gameLimit;
   displayLimitModeInput.value = displayLimitMode;
-  gameLimitInput.hidden = displayLimitMode === "hours";
+  gameLimitInput.hidden = false;
   hoursLimitInput.hidden = displayLimitMode !== "hours";
   gameLimitInput.max = String(sliderMax);
   gameLimitInput.value = String(selectedLimit ?? sliderMax);
   hoursLimitInput.max = String(hoursSliderMax);
   hoursLimitInput.value = String(hoursLimit ?? hoursSliderMax);
-  gameLimitInput.setAttribute("aria-label", "Games per display");
+  gameLimitInput.setAttribute("aria-label", displayLimitMode === "hours" ? "First X hours slider" : "Games per display");
   gameLimitValue.style.width = displayLimitMode === "hours"
     ? "auto"
     : `calc(${String(sliderMax).length * 2}ch + 1.5em)`;
@@ -896,6 +897,7 @@ async function renderDatasets() {
     return {
       ...dataset,
       games,
+      fullCsvTotal: dataset.games.reduce((sum, game) => sum + game.hours, 0),
       csvTotal: games.reduce((sum, game) => sum + game.hours, 0),
     };
   });
@@ -1543,7 +1545,17 @@ function renderChartDisplay(dataset, kind, renderChart, chartOptions = {}) {
   const figure = document.createElement("figure");
   figure.className = `display-chart-panel display-chart-panel-${kind}`;
   const caption = document.createElement("figcaption");
-  caption.textContent = dataset.displayName;
+  const name = document.createElement("span");
+  name.className = "chart-caption-name";
+  name.textContent = dataset.displayName;
+  name.title = dataset.displayName;
+  const datasetShare = document.createElement("span");
+  datasetShare.className = "chart-caption-share";
+  const sharePercent = dataset.fullCsvTotal > 0
+    ? Math.round((dataset.csvTotal / dataset.fullCsvTotal) * 100)
+    : 0;
+  datasetShare.textContent = `(${sharePercent}% of total in dataset)`;
+  caption.append(name, datasetShare);
   const content = document.createElement("div");
   content.className = `chart-content chart-content-${kind}`;
   content.dataset.chart = kind;
