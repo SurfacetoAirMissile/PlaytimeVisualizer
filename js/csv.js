@@ -9,6 +9,8 @@ const HOURS_HEADERS = new Set([
 const DELIMITERS = [",", ";", "\t", "|"];
 export const HOUR_DISTRIBUTION_RATIO_BASELINE = 0.1;
 const EXPONENTIAL_SCALE_STRENGTH = 2;
+// Reverse the curve above the baseline so nearby higher ratios use more of the scale.
+const UPPER_EXPONENTIAL_SCALE_STRENGTH = -2;
 
 function normalizedHeader(value) {
   return value.toLocaleLowerCase().replace(/[^a-z0-9]/g, "");
@@ -187,14 +189,18 @@ export function calculateHourDistributionRatio(games) {
 /** Map the hour distribution ratio onto a 0–100 exponential scale with 0.1 at its midpoint. */
 export function hourDistributionRatioScalePosition(ratio) {
   const boundedRatio = Math.min(1, Math.max(0, ratio));
-  const lowerHalf = (value) => (
-    Math.expm1(EXPONENTIAL_SCALE_STRENGTH * value) / Math.expm1(EXPONENTIAL_SCALE_STRENGTH)
+  const exponentialProgress = (value, strength) => (
+    Math.expm1(strength * value) / Math.expm1(strength)
   );
 
   if (boundedRatio <= HOUR_DISTRIBUTION_RATIO_BASELINE) {
-    return 50 * lowerHalf(boundedRatio / HOUR_DISTRIBUTION_RATIO_BASELINE);
+    return 50 * exponentialProgress(
+      boundedRatio / HOUR_DISTRIBUTION_RATIO_BASELINE,
+      EXPONENTIAL_SCALE_STRENGTH,
+    );
   }
-  return 50 + 50 * lowerHalf(
+  return 50 + 50 * exponentialProgress(
     (boundedRatio - HOUR_DISTRIBUTION_RATIO_BASELINE) / (1 - HOUR_DISTRIBUTION_RATIO_BASELINE),
+    UPPER_EXPONENTIAL_SCALE_STRENGTH,
   );
 }

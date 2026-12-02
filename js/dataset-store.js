@@ -74,7 +74,7 @@ export function createIndexedDbDatasetStore({
           resolve(database);
         };
         request.onerror = () => reject(request.error || new Error("Could not open browser storage."));
-        request.onblocked = () => reject(new Error("Browser storage is busy. Close other Playtime Studio tabs and try again."));
+        request.onblocked = () => reject(new Error("Browser storage is busy. Close other Playtime Visualizer tabs and try again."));
       }).catch((error) => {
         databasePromise = null;
         throw error;

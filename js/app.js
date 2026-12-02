@@ -5,6 +5,13 @@ import {
 } from "./csv.js";
 import { steamCsvFileName, steamGamesToCsv } from "./steam.js";
 import { createBrowserDatasetStore } from "./dataset-store.js";
+import {
+  createShareOutput,
+  decodeShareToken,
+  encodeShareToken,
+  getShareTokenFromHash,
+  removeShareTokenFromUrl,
+} from "./share.js";
 import { selectTopGames } from "./game-filter.js";
 import { extractOcrGameRows, validateReviewRows } from "./review.js";
 import {
@@ -39,6 +46,21 @@ const datasetCount = document.querySelector("#dataset-count");
 const gameLimitInput = document.querySelector("#game-limit");
 const gameLimitValue = document.querySelector("#game-limit-value");
 const emptyState = document.querySelector("#empty-state");
+const shareDialog = document.querySelector("#share-dialog");
+const shareDatasetList = document.querySelector("#share-dataset-list");
+const shareFeedback = document.querySelector("#share-feedback");
+const shareOutput = document.querySelector("#share-output");
+const shareOutputHeading = document.querySelector("#share-output-heading");
+const shareOutputHint = document.querySelector("#share-output-hint");
+const shareOutputValue = document.querySelector("#share-output-value");
+const shareOutputStatus = document.querySelector("#share-output-status");
+const copyShareOutputButton = document.querySelector("#copy-share-output");
+const loadShareForm = document.querySelector("#load-share-form");
+const shareCodeInput = document.querySelector("#share-code-input");
+const sharedViewBanner = document.querySelector("#shared-view-banner");
+const exitSharedViewButton = document.querySelector("#exit-shared-view");
+const openShareDialogButton = document.querySelector("#open-share-dialog");
+const themeSelect = document.querySelector("#theme-select");
 const displayList = document.querySelector("#display-list");
 const chartDisplayLists = {
   bar: document.querySelector("#bar-displays"),
@@ -49,14 +71,58 @@ const gameBreakdowns = document.querySelector("#game-breakdowns");
 let gameLimit = null;
 let pendingImports = [];
 let ocrWorkerPromise = null;
+let sharedView = null;
+
+initializeTheme();
+themeSelect.addEventListener("change", () => {
+  applyTheme(themeSelect.value, { persist: true });
+  void renderDatasets();
+});
 
 configureSteamImport();
 if (!store.persistent) {
   privacyNote.textContent = "This browser can’t save data; imported rows last only until this page is reloaded or closed.";
 }
-void renderDatasets().catch((error) => {
-  showFeedback(error.message || "Could not load saved datasets from this browser.", "error");
+void initializeDatasets().catch((error) => {
+  showFeedback(error.message || "Could not load datasets from this browser.", "error");
 });
+
+function initializeTheme() {
+  let savedTheme = "default";
+  try {
+    const preference = window.localStorage.getItem("playtime-visualizer-theme");
+    if (preference === "black-white" || preference === "hyperion") savedTheme = preference;
+  } catch {
+    // Theme selection still works for this page when browser storage is unavailable.
+  }
+  applyTheme(savedTheme, { persist: false });
+}
+
+function applyTheme(theme, { persist = false } = {}) {
+  const selectedTheme = theme === "black-white" || theme === "hyperion" ? theme : "default";
+  document.documentElement.dataset.theme = selectedTheme;
+  themeSelect.value = selectedTheme;
+  if (!persist) return;
+  try {
+    window.localStorage.setItem("playtime-visualizer-theme", selectedTheme);
+  } catch {
+    // The selection remains active until the page is closed.
+  }
+}
+
+async function initializeDatasets() {
+  const token = getShareTokenFromHash(window.location.hash);
+  if (token) {
+    try {
+      const snapshot = await decodeShareToken(token);
+      enterSharedView(snapshot, { fromUrl: true });
+      showFeedback(`Loaded ${snapshot.datasets.length} shared ${snapshot.datasets.length === 1 ? "dataset" : "datasets"}.`, "success");
+    } catch (error) {
+      showFeedback(error.message || "Could not load the shared data in this link.", "error");
+    }
+  }
+  await renderDatasets();
+}
 
 fileInput.addEventListener("change", async () => {
   await addFiles(fileInput.files);
@@ -108,14 +174,16 @@ reviewQueue.addEventListener("click", async (event) => {
       const { games, csvTotal } = validateReviewRows(item.games);
       const displayName = item.displayName.trim();
       if (!displayName) throw new Error("Give this dataset a display name.");
-      await store.add({
+      const dataset = {
         id: makeId(),
         sourceFileName: item.sourceFileName,
         displayName,
         games,
         csvTotal,
         saveToBrowser: false,
-      });
+      };
+      if (sharedView) sharedView.datasets.push(dataset);
+      else await store.add(dataset);
       if (item.downloadOnImport) downloadCsv(steamGamesToCsv(games), item.sourceFileName);
       discardReviewItem(item.id);
       renderReviewQueue();
@@ -140,7 +208,49 @@ window.addEventListener("pagehide", () => {
 gameLimitInput.addEventListener("input", () => {
   const selectedLimit = Number(gameLimitInput.value);
   gameLimit = selectedLimit >= Number(gameLimitInput.max) ? null : selectedLimit;
+  if (sharedView) sharedView.gameLimit = gameLimit;
   void renderDatasets();
+});
+
+openShareDialogButton.addEventListener("click", () => {
+  void openShareDialog();
+});
+
+shareDatasetList.addEventListener("change", () => {
+  shareOutput.hidden = true;
+  shareOutputValue.value = "";
+  shareOutputStatus.textContent = "";
+  setShareFeedback("Selection changed. Create a new share to include these choices.");
+});
+
+document.querySelector("#close-share-dialog").addEventListener("click", () => {
+  if (typeof shareDialog.close === "function") shareDialog.close();
+  else shareDialog.removeAttribute("open");
+});
+
+document.querySelector("#generate-share").addEventListener("click", () => {
+  void generateShareOutput();
+});
+
+copyShareOutputButton.addEventListener("click", () => {
+  void copyGeneratedShare();
+});
+
+exitSharedViewButton.addEventListener("click", () => {
+  void exitSharedView();
+});
+
+loadShareForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  try {
+    const snapshot = await decodeShareToken(shareCodeInput.value);
+    enterSharedView(snapshot, { fromUrl: false });
+    await renderDatasets();
+    shareCodeInput.value = "";
+    showFeedback(`Loaded ${snapshot.datasets.length} shared ${snapshot.datasets.length === 1 ? "dataset" : "datasets"}. Your saved data is unchanged.`, "success");
+  } catch (error) {
+    showFeedback(error.message || "Could not load that share string.", "error");
+  }
 });
 
 steamForm.addEventListener("submit", async (event) => {
@@ -212,7 +322,14 @@ datasetsContainer.addEventListener("click", async (event) => {
   if (!removeButton) return;
   const card = removeButton.closest("[data-dataset-id]");
   if (!card) return;
-  await store.remove(card.dataset.datasetId);
+  const datasetId = card.dataset.datasetId;
+  if (sharedView) {
+    const current = sharedView.datasets.find((dataset) => dataset.id === datasetId);
+    if (current?.saveToBrowser) await store.remove(datasetId);
+    sharedView.datasets = sharedView.datasets.filter((dataset) => dataset.id !== datasetId);
+  } else {
+    await store.remove(datasetId);
+  }
   clearFeedback();
   await renderDatasets();
 });
@@ -220,18 +337,30 @@ datasetsContainer.addEventListener("click", async (event) => {
 datasetsContainer.addEventListener("change", async (event) => {
   const card = event.target.closest("[data-dataset-id]");
   if (!card) return;
-  const current = (await store.list()).find((dataset) => dataset.id === card.dataset.datasetId);
+  const current = (await getActiveDatasets()).find((dataset) => dataset.id === card.dataset.datasetId);
   if (!current) return;
 
   if (event.target.matches('[data-field="save-to-browser"]')) {
     const saveToBrowser = event.target.checked;
     event.target.disabled = true;
     try {
-      await store.setSaved(current.id, saveToBrowser);
+      if (sharedView) {
+        if (saveToBrowser) {
+          const saved = await store.add({ ...current, saveToBrowser: true });
+          current.saveToBrowser = saved.saveToBrowser === true;
+        } else {
+          await store.remove(current.id);
+          current.saveToBrowser = false;
+        }
+      } else {
+        await store.setSaved(current.id, saveToBrowser);
+      }
       await renderDatasets();
-      showFeedback(saveToBrowser
+      showFeedback((sharedView ? current.saveToBrowser : saveToBrowser)
         ? "This dataset is saved only in this browser on this device."
-        : "This dataset is not saved and will be lost if you reload or close this page.", "success");
+        : sharedView
+          ? "This dataset is not saved and will be lost if you leave this shared view."
+          : "This dataset is not saved and will be lost if you reload or close this page.", "success");
     } catch (error) {
       event.target.checked = current.saveToBrowser === true;
       event.target.disabled = false;
@@ -247,7 +376,12 @@ datasetsContainer.addEventListener("change", async (event) => {
       showFeedback("A display name can’t be blank.", "error");
       return;
     }
-    await store.update(current.id, { displayName });
+    if (sharedView) {
+      current.displayName = displayName;
+      if (current.saveToBrowser) await store.update(current.id, { displayName });
+    } else {
+      await store.update(current.id, { displayName });
+    }
     clearFeedback();
     await renderDatasets();
   }
@@ -556,9 +690,10 @@ function discardReviewItem(id) {
 }
 
 async function renderDatasets() {
-  const datasets = await store.list();
+  const datasets = await getActiveDatasets();
   const maxGameCount = datasets.reduce((max, dataset) => Math.max(max, dataset.games.length), 0);
   if (gameLimit !== null && maxGameCount > 0 && gameLimit > maxGameCount) gameLimit = maxGameCount;
+  if (sharedView) sharedView.gameLimit = gameLimit;
   const sliderMax = Math.max(1, maxGameCount);
   gameLimitInput.max = String(sliderMax);
   gameLimitInput.value = String(gameLimit ?? sliderMax);
@@ -605,6 +740,128 @@ async function renderDatasets() {
   datasetCount.textContent = String(datasets.length);
   datasetsSection.hidden = datasets.length === 0;
   emptyState.hidden = datasets.length > 0;
+  sharedViewBanner.hidden = !sharedView;
+  openShareDialogButton.textContent = sharedView ? "Share this view" : "Share data";
+}
+
+async function getActiveDatasets() {
+  return sharedView ? sharedView.datasets : store.list();
+}
+
+function enterSharedView(snapshot, { fromUrl = false } = {}) {
+  const previousGameLimit = sharedView ? sharedView.previousGameLimit : gameLimit;
+  if (!fromUrl && getShareTokenFromHash(window.location.hash)) {
+    window.history.replaceState(null, "", removeShareTokenFromUrl(window.location.href));
+  }
+  sharedView = {
+    datasets: snapshot.datasets.map((dataset) => ({
+      id: makeId(),
+      sourceFileName: "shared-data.csv",
+      displayName: dataset.displayName,
+      games: dataset.games.map((game) => ({ ...game })),
+      csvTotal: dataset.games.reduce((sum, game) => sum + game.hours, 0),
+      saveToBrowser: false,
+    })),
+    gameLimit: snapshot.gameLimit,
+    previousGameLimit,
+    fromUrl,
+  };
+  gameLimit = snapshot.gameLimit;
+}
+
+async function exitSharedView() {
+  if (!sharedView) return;
+  const previousView = sharedView;
+  sharedView = null;
+  gameLimit = previousView.previousGameLimit;
+  if (previousView.fromUrl) {
+    window.history.replaceState(null, "", removeShareTokenFromUrl(window.location.href));
+  }
+  await renderDatasets();
+  showFeedback("Returned to your datasets. Any shared data you saved remains in this browser.", "success");
+}
+
+async function openShareDialog() {
+  const datasets = await getActiveDatasets();
+  if (datasets.length === 0) return;
+
+  const fragment = document.createDocumentFragment();
+  datasets.forEach((dataset) => {
+    const label = document.createElement("label");
+    label.className = "share-dataset-option";
+    const checkbox = document.createElement("input");
+    checkbox.type = "checkbox";
+    checkbox.checked = true;
+    checkbox.dataset.shareDatasetId = dataset.id;
+    const copy = document.createElement("span");
+    const name = document.createElement("strong");
+    name.textContent = dataset.displayName;
+    const count = document.createElement("small");
+    count.textContent = `${dataset.games.length.toLocaleString()} ${dataset.games.length === 1 ? "game" : "games"}`;
+    copy.append(name, count);
+    label.append(checkbox, copy);
+    fragment.append(label);
+  });
+  shareDatasetList.replaceChildren(fragment);
+  shareOutput.hidden = true;
+  shareOutputValue.value = "";
+  shareOutputStatus.textContent = "";
+  setShareFeedback("All datasets are selected. Uncheck any you want to leave out.");
+  if (typeof shareDialog.showModal === "function") shareDialog.showModal();
+  else shareDialog.setAttribute("open", "");
+}
+
+async function generateShareOutput() {
+  try {
+    const selectedIds = new Set(Array.from(
+      shareDatasetList.querySelectorAll("input[data-share-dataset-id]:checked"),
+      (checkbox) => checkbox.dataset.shareDatasetId,
+    ));
+    const selected = (await getActiveDatasets()).filter((dataset) => selectedIds.has(dataset.id));
+    if (selected.length === 0) {
+      setShareFeedback("Select at least one dataset to share.", "error");
+      shareOutput.hidden = true;
+      return;
+    }
+
+    const token = await encodeShareToken({ version: 1, gameLimit, datasets: selected });
+    const output = createShareOutput(token, window.location.href);
+    shareOutputValue.value = output.value;
+    shareOutputHeading.textContent = output.kind === "url" ? "Share link" : "Share string";
+    shareOutputHint.textContent = output.kind === "url"
+      ? "Your mate can open this link to load the selected datasets. The snapshot is stored in the URL, not on a server."
+      : "The link would be over the 2,000-character limit. Send this string separately; your mate visits the site and pastes it into “Load a shared data string.”";
+    copyShareOutputButton.textContent = output.kind === "url" ? "Copy link" : "Copy share string";
+    shareOutput.dataset.kind = output.kind;
+    shareOutputStatus.textContent = "";
+    shareOutput.hidden = false;
+    setShareFeedback(output.kind === "url"
+      ? `Link length: ${output.urlLength.toLocaleString()} characters.`
+      : `The link would be ${output.urlLength.toLocaleString()} characters, so use the pasteable share string below.`, "success");
+  } catch (error) {
+    shareOutput.hidden = true;
+    setShareFeedback(error.message || "Could not create a share for this selection.", "error");
+  }
+}
+
+async function copyGeneratedShare() {
+  const value = shareOutputValue.value;
+  if (!value) return;
+  try {
+    if (!navigator.clipboard?.writeText) throw new Error("Clipboard access isn’t available.");
+    await navigator.clipboard.writeText(value);
+    shareOutputStatus.textContent = shareOutput.dataset.kind === "url" ? "Link copied." : "Share string copied.";
+  } catch {
+    shareOutputValue.focus();
+    shareOutputValue.select();
+    shareOutputStatus.textContent = "Clipboard access is unavailable. The text is selected so you can copy it manually.";
+  }
+}
+
+function setShareFeedback(message, kind = "") {
+  shareFeedback.textContent = message;
+  if (kind) shareFeedback.dataset.kind = kind;
+  else delete shareFeedback.dataset.kind;
 }
 
 function renderDisplaySettings(dataset, displayDataset, index) {

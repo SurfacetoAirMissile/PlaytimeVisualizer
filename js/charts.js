@@ -1,4 +1,6 @@
 const SVG_NS = "http://www.w3.org/2000/svg";
+const BLACK_WHITE_CHART_PALETTE = ["#f5f5f5", "#c9c9c9", "#a4a4a4", "#e2e2e2", "#b5b5b5", "#8f8f8f", "#d4d4d4", "#ededed"];
+const HYPERION_CHART_PALETTE = ["#ffd400", "#fff0a0", "#edb900", "#ffe65c", "#ffffff", "#ff4b55", "#e8c21b", "#fff8d8"];
 
 export function colorForTitle(title) {
   const normalized = title
@@ -13,8 +15,10 @@ export function colorForTitle(title) {
   for (let index = 0; index < normalized.length; index += 1) {
     hash = Math.imul(hash ^ normalized.charCodeAt(index), 16777619);
   }
-  const hue = (hash >>> 0) % 360;
-  return `hsl(${hue} 61% 68%)`;
+  const theme = globalThis.document?.documentElement?.dataset?.theme;
+  if (theme === "hyperion") return HYPERION_CHART_PALETTE[(hash >>> 0) % HYPERION_CHART_PALETTE.length];
+  if (theme === "black-white") return BLACK_WHITE_CHART_PALETTE[(hash >>> 0) % BLACK_WHITE_CHART_PALETTE.length];
+  return `hsl(${(hash >>> 0) % 360} 61% 68%)`;
 }
 
 export function renderBarChart(container, dataset, { maxTotalHours = dataset.csvTotal } = {}) {
@@ -71,7 +75,7 @@ export function renderPieChart(container, dataset) {
 
   const total = segments.reduce((sum, segment) => sum + segment.hours, 0);
   if (segments.length === 1) {
-    const circle = svgElement("circle", { cx, cy, r: radius, fill: segments[0].color, stroke: "#151b16", "stroke-width": 1 });
+    const circle = svgElement("circle", { cx, cy, r: radius, fill: segments[0].color, stroke: "var(--surface)", "stroke-width": 1 });
     makeInteractivePoint(circle, segments[0], segments[0].hours / total);
     svg.append(circle);
     bindChartTooltip(svg);
@@ -84,7 +88,7 @@ export function renderPieChart(container, dataset) {
     const path = svgElement("path", {
       d: pieSegmentPath(cx, cy, radius, angle, nextAngle),
       fill: segment.color,
-      stroke: "#151b16",
+      stroke: "var(--surface)",
       "stroke-width": 1,
     });
     makeInteractivePoint(path, segment, segment.hours / total);
@@ -128,7 +132,7 @@ export function renderBubbleChart(container, dataset, { layout, maxExtent = 0 } 
       cy,
       r: radius,
       fill: game.color,
-      stroke: "rgba(238, 241, 232, .36)",
+      stroke: "var(--chart-outline)",
       "stroke-width": 1,
     });
     makeInteractivePoint(circle, game, game.hours / totalHours);

@@ -51,14 +51,20 @@ test("requires a positive total and calculates the normalized hour distribution 
   assert.equal(calculateHourDistributionRatio([{ title: "One", hours: 4 }, { title: "Two", hours: 0 }]), 1);
 });
 
-test("maps hour distribution ratios to an exponential 0–100 scale centered at 0.1", () => {
+test("maps hour distribution ratios to a 0–100 scale with 0.1 at its midpoint", () => {
   assert.equal(hourDistributionRatioScalePosition(0), 0);
   assert.equal(hourDistributionRatioScalePosition(0.1), 50);
   assert.equal(hourDistributionRatioScalePosition(1), 100);
+  assert.equal(
+    hourDistributionRatioScalePosition(0.05),
+    50 * Math.expm1(1) / Math.expm1(2),
+  );
   assert.ok(hourDistributionRatioScalePosition(0.05) < 50);
   assert.ok(hourDistributionRatioScalePosition(0.55) > 50);
   assert.ok(hourDistributionRatioScalePosition(0.05) < hourDistributionRatioScalePosition(0.1));
   assert.ok(hourDistributionRatioScalePosition(0.55) < hourDistributionRatioScalePosition(1));
+  assert.equal(Math.round(hourDistributionRatioScalePosition(0.153)), 56);
+  assert.equal(Math.round(hourDistributionRatioScalePosition(0.165)), 58);
 });
 
 test("parses every checked-in playtime CSV example", async () => {

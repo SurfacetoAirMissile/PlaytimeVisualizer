@@ -169,7 +169,7 @@ if (import.meta.url === invokedPath) {
 
   const server = createPlaytimeServer();
   server.listen(port, host, () => {
-    console.log(`Playtime Studio running at http://${host}:${port}`);
+    console.log(`Playtime Visualizer running at http://${host}:${port}`);
     if (!process.env.STEAM_API_KEY) {
       console.log("Steam import needs STEAM_API_KEY. CSV uploads still work without it.");
     }

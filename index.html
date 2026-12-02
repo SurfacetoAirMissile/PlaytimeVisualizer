@@ -1,11 +1,11 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="default">
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#101411">
     <meta name="description" content="Import public Steam playtime or upload CSVs to view game charts and hours in your browser.">
-    <title>Playtime Studio</title>
+    <title>Playtime Visualizer</title>
     <link rel="icon" href="./favicon.svg" type="image/svg+xml">
     <link rel="stylesheet" href="./styles.css">
     <script type="module" src="./js/app.js"></script>
@@ -18,12 +18,25 @@
             <svg viewBox="0 0 32 32" fill="none">
               <path d="M5 24.5V7.5h8.2c4.2 0 6.7 2.2 6.7 5.8s-2.5 5.8-6.7 5.8H10v5.4H5Z" fill="currentColor"/>
               <path d="M21 7.5h6v17h-6z" fill="currentColor" opacity=".55"/>
-              <circle cx="24" cy="4.7" r="2.2" fill="#101411"/>
+              <circle cx="24" cy="4.7" r="2.2" fill="var(--page)"/>
             </svg>
           </span>
-          <span class="brand-name">PLAYTIME <span>STUDIO</span></span>
+          <span class="brand-name">PLAYTIME <span>VISUALIZER</span></span>
         </a>
-        <div class="privacy-pill"><span class="privacy-dot"></span> PRIVATE BY DESIGN</div>
+        <div class="header-meta">
+          <label class="theme-control" for="theme-select">
+            <span>THEME</span>
+            <select id="theme-select" aria-label="Choose a color theme">
+              <option value="default">Default</option>
+              <option value="black-white">Black and White</option>
+              <option value="hyperion">Hyperion</option>
+            </select>
+          </label>
+          <div class="header-status">
+            <div class="privacy-pill"><span class="privacy-dot"></span> PRIVATE BY DESIGN</div>
+            <span class="header-note">Vibecoded with love</span>
+          </div>
+        </div>
       </header>
 
       <main>
@@ -47,6 +60,17 @@
               <span>Choose files</span>
             </label>
           </div>
+          <details class="paste-share-panel">
+            <summary>Load a shared data string</summary>
+            <div class="paste-share-body">
+              <p>Have a Playtime Visualizer share string? Paste it here to open that snapshot without changing your saved datasets.</p>
+              <form id="load-share-form">
+                <label class="field-caption" for="share-code-input">SHARE STRING</label>
+                <textarea id="share-code-input" rows="3" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="PS1.…"></textarea>
+                <button class="button button-primary" type="submit">Load shared data</button>
+              </form>
+            </div>
+          </details>
           <section id="steam-import" class="steam-import" aria-labelledby="steam-import-heading" hidden>
             <div class="steam-import-heading">
               <div>
@@ -83,13 +107,24 @@
           <div id="review-queue" class="review-queue"></div>
         </section>
 
+        <aside id="shared-view-banner" class="shared-view-banner" hidden>
+          <div>
+            <strong>Shared snapshot</strong>
+            <p>These datasets are temporary and separate from your saved data. Use “Save to browser” to keep any of them.</p>
+          </div>
+          <button id="exit-shared-view" class="button button-quiet" type="button">Return to my datasets</button>
+        </aside>
+
         <section id="datasets-section" class="datasets-section" aria-labelledby="datasets-heading" hidden>
           <div class="datasets-heading-row">
             <div>
               <p class="section-kicker">COMPARE DISPLAYS</p>
               <h2 id="datasets-heading">Playtime comparison <span id="dataset-count" class="count-badge">0</span></h2>
             </div>
-            <p class="compare-hint">Charts are grouped by type and labeled with your display names.</p>
+            <div class="dataset-heading-actions">
+              <p class="compare-hint">Charts are grouped by type and labeled with your display names.</p>
+              <button id="open-share-dialog" class="button button-primary" type="button">Share data</button>
+            </div>
           </div>
           <div class="game-limit-panel">
             <div class="game-limit-copy">
@@ -151,8 +186,35 @@
         </section>
       </main>
 
+      <dialog id="share-dialog" class="share-dialog" aria-labelledby="share-dialog-heading">
+        <div class="share-dialog-header">
+          <div>
+            <p class="section-kicker">PRIVATE SHARE SNAPSHOT</p>
+            <h2 id="share-dialog-heading">Choose what to share</h2>
+          </div>
+          <button id="close-share-dialog" class="button button-quiet share-close-button" type="button" aria-label="Close share dialog">×</button>
+        </div>
+        <p class="share-dialog-intro">Selected rows and display names are encoded into the share. Nothing is uploaded; anyone with the link or string can view its data.</p>
+        <div id="share-dataset-list" class="share-dataset-list"></div>
+        <div class="share-dialog-actions">
+          <p id="share-feedback" class="share-feedback" role="status" aria-live="polite"></p>
+          <button id="generate-share" class="button button-primary" type="button">Create share</button>
+        </div>
+        <section id="share-output" class="share-output" hidden>
+          <div>
+            <h3 id="share-output-heading">Share link</h3>
+            <p id="share-output-hint"></p>
+          </div>
+          <textarea id="share-output-value" rows="4" readonly spellcheck="false" aria-label="Generated share link or string"></textarea>
+          <div class="share-output-actions">
+            <span id="share-output-status" role="status" aria-live="polite"></span>
+            <button id="copy-share-output" class="button button-primary" type="button">Copy link</button>
+          </div>
+        </section>
+      </dialog>
+
       <footer class="site-footer">
-        <span>PLAYTIME STUDIO <span class="footer-dot">·</span> LOCAL-FIRST REPORTS</span>
+        <span>PLAYTIME VISUALIZER <span class="footer-dot">·</span> LOCAL-FIRST REPORTS</span>
         <span>Made for the hours you meant to spend elsewhere.</span>
       </footer>
     </div>

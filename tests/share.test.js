@@ -1,0 +1,77 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  createShareOutput,
+  decodeShareToken,
+  encodeShareToken,
+  getShareTokenFromHash,
+  removeShareTokenFromUrl,
+  SHARE_URL_LIMIT,
+} from "../js/share.js";
+
+const snapshot = {
+  version: 1,
+  gameLimit: 2,
+  datasets: [
+    {
+      id: "local-only-id",
+      sourceFileName: "private-filename.csv",
+      displayName: "Library A",
+      games: [
+        { title: " Game One ", hours: 10 },
+        { title: "Game Two", hours: 4.5 },
+      ],
+    },
+  ],
+};
+
+test("share tokens round-trip selected dataset rows and the games-per-display setting", async () => {
+  const token = await encodeShareToken(snapshot);
+  assert.match(token, /^PS1\.[A-Za-z0-9_-]+$/);
+  assert.deepEqual(await decodeShareToken(token), {
+    version: 1,
+    gameLimit: 2,
+    datasets: [{
+      displayName: "Library A",
+      games: [
+        { title: "Game One", hours: 10 },
+        { title: "Game Two", hours: 4.5 },
+      ],
+    }],
+  });
+  assert.equal(token.includes("local-only-id"), false);
+  assert.equal(token.includes("private-filename.csv"), false);
+});
+
+test("share links stay in the URL fragment and switch to a pasteable string over the limit", () => {
+  const url = "https://example.test/playtime/?theme=dark#old-route";
+  const linkOutput = createShareOutput("PS1.abc_123", url, 200);
+  assert.equal(linkOutput.kind, "url");
+  assert.equal(linkOutput.urlLength, linkOutput.value.length);
+  assert.equal(new URL(linkOutput.value).hash, "#share=PS1.abc_123");
+  assert.equal(createShareOutput("PS1.abc_123", url, 5).kind, "code");
+  assert.equal(createShareOutput(`PS1.${"a".repeat(2_100)}`, url).kind, "code");
+  assert.equal(SHARE_URL_LIMIT, 2_000);
+});
+
+test("share hash helpers read and remove the share value without losing other fragment parameters", () => {
+  assert.equal(getShareTokenFromHash("#share=PS1.abc&tab=pie"), "PS1.abc");
+  assert.equal(getShareTokenFromHash("#tab=pie"), null);
+  const cleaned = new URL(removeShareTokenFromUrl("https://example.test/#share=PS1.abc&tab=pie"));
+  assert.equal(cleaned.hash, "#tab=pie");
+});
+
+test("share codec rejects invalid, empty, and out-of-range data", async () => {
+  await assert.rejects(() => decodeShareToken("not-a-share"), /doesn’t look like/);
+  await assert.rejects(() => decodeShareToken("PS1.not-base64!"), /invalid encoding/);
+  await assert.rejects(() => encodeShareToken({
+    version: 1,
+    gameLimit: null,
+    datasets: [{ displayName: "Bad row", games: [{ title: "Game", hours: -1 }] }],
+  }), /invalid title or hours/);
+  await assert.rejects(() => encodeShareToken({
+    version: 1,
+    gameLimit: null,
+    datasets: [{ displayName: "Zero hours", games: [{ title: "Game", hours: 0 }] }],
+  }), /recorded playtime/);
+});

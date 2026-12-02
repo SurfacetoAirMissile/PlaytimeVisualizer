@@ -1,6 +1,6 @@
-# Playtime Studio — App Summary
+# Playtime Visualizer — App Summary
 
-Playtime Studio is a local-first, browser-based playtime visualizer with reviewed CSV imports, optional Steam Web API import, and a Python command-line tool for generating image and Markdown reports.
+Playtime Visualizer is a local-first, browser-based playtime visualizer with reviewed CSV imports, optional Steam Web API import, and a Python command-line tool for generating image and Markdown reports.
 
 ## Browser app
 

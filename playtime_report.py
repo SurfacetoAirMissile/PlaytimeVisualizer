@@ -27,6 +27,8 @@ RENDER_SCALE = DEFAULT_RENDER_SCALE
 GRAY = (184, 184, 184)
 HOUR_DISTRIBUTION_RATIO_BASELINE = 0.1
 EXPONENTIAL_SCALE_STRENGTH = 2
+# Reverse the curve above the baseline so nearby higher ratios use more of the scale.
+UPPER_EXPONENTIAL_SCALE_STRENGTH = -2
 
 
 @dataclass(frozen=True)
@@ -208,16 +210,20 @@ def hour_distribution_ratio(games: list[Game]) -> float:
 
 
 def hour_distribution_ratio_scale_position(ratio: float) -> float:
-    """Map the hour distribution ratio to a 0–100 exponential scale with 0.1 at its midpoint."""
+    """Map the ratio to a 0–100 scale, preserving the lower curve and spreading values above 0.1."""
     bounded_ratio = min(1.0, max(0.0, ratio))
 
-    def exponential_progress(value: float) -> float:
-        return math.expm1(EXPONENTIAL_SCALE_STRENGTH * value) / math.expm1(EXPONENTIAL_SCALE_STRENGTH)
+    def exponential_progress(value: float, strength: float) -> float:
+        return math.expm1(strength * value) / math.expm1(strength)
 
     if bounded_ratio <= HOUR_DISTRIBUTION_RATIO_BASELINE:
-        return 50 * exponential_progress(bounded_ratio / HOUR_DISTRIBUTION_RATIO_BASELINE)
+        return 50 * exponential_progress(
+            bounded_ratio / HOUR_DISTRIBUTION_RATIO_BASELINE,
+            EXPONENTIAL_SCALE_STRENGTH,
+        )
     return 50 + 50 * exponential_progress(
-        (bounded_ratio - HOUR_DISTRIBUTION_RATIO_BASELINE) / (1 - HOUR_DISTRIBUTION_RATIO_BASELINE)
+        (bounded_ratio - HOUR_DISTRIBUTION_RATIO_BASELINE) / (1 - HOUR_DISTRIBUTION_RATIO_BASELINE),
+        UPPER_EXPONENTIAL_SCALE_STRENGTH,
     )
 
 
