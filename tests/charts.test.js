@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { colorForTitle, createBubbleLayout } from "../js/charts.js";
+import { colorForTitle, createBubbleLayout, createBubbleLayoutView } from "../js/charts.js";
 
 test("Jakobs chart colors stay in its wood, silver, and brass palette", () => {
   const originalDocument = globalThis.document;
@@ -64,4 +64,38 @@ test("bubble layouts ignore zero-hour titles", () => {
 
   assert.deepEqual(layout.bubbles, []);
   assert.equal(layout.extent, 0);
+});
+
+test("bubble layout views reuse cached positions for a visible prefix", () => {
+  const games = [
+    { title: "Largest", hours: 16 },
+    { title: "Middle", hours: 9 },
+    { title: "Smallest", hours: 4 },
+  ];
+  const layout = createBubbleLayout({ games }, 16);
+  const visible = createBubbleLayoutView(layout, games.slice(0, 2).map((game) => ({ ...game })));
+
+  assert.deepEqual(visible.bubbles.map((game) => game.title), ["Largest", "Middle"]);
+  visible.bubbles.forEach((game) => {
+    const original = layout.bubbles.find((bubble) => bubble.title === game.title);
+    assert.equal(game.x, original.x);
+    assert.equal(game.y, original.y);
+    assert.equal(game.radius, original.radius);
+  });
+});
+
+test("bubble layout views resize a clipped final game without repacking", () => {
+  const games = [
+    { title: "Largest", hours: 16 },
+    { title: "Next", hours: 9 },
+  ];
+  const layout = createBubbleLayout({ games }, 16);
+  const clipped = { ...games[0], hours: 4, originalHours: 16 };
+  const view = createBubbleLayoutView(layout, [clipped]);
+
+  assert.equal(view.bubbles.length, 1);
+  assert.equal(view.bubbles[0].hours, 4);
+  assert.equal(view.bubbles[0].radius, 26);
+  assert.equal(view.bubbles[0].x, layout.bubbles[0].x);
+  assert.equal(view.bubbles[0].y, layout.bubbles[0].y);
 });

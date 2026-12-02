@@ -7,6 +7,8 @@ const MALIWAN_CHART_PALETTE = ["#55d8ed", "#8e91ff", "#f28b62", "#b4edf2", "#6ca
 const TEDIORE_CHART_PALETTE = ["#d7c6a9", "#f29a58", "#a8b1ad", "#e9dfcc", "#c57743", "#84918e", "#c6b99f", "#f0b879"];
 const TORGUE_CHART_PALETTE = ["#f0c62f", "#d64c32", "#c9c4b5", "#98a65a", "#ed8c32", "#f2df9b", "#899092", "#bd4036"];
 const VLADOF_CHART_PALETTE = ["#d84b4b", "#c7c9c5", "#8e9ba3", "#f07a63", "#657986", "#e0d8c9", "#a72f36", "#adb8b9"];
+const HOURS_FORMATTER = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
+const PERCENT_FORMATTER = new Intl.NumberFormat(undefined, { style: "percent", maximumFractionDigits: 2 });
 
 export function colorForTitle(title) {
   const normalized = title
@@ -192,12 +194,54 @@ function renderDatasetPie(container, segments, accessibleLabel) {
 export function createBubbleLayout(dataset, maxHours) {
   const bubbles = dataset.games
     .filter((game) => game.hours > 0)
-    .map((game) => ({ ...game, color: colorForTitle(game.title) }))
+    .map((game) => ({
+      ...game,
+      color: colorForTitle(game.title),
+      layoutKey: bubbleLayoutKey(game.title, game.hours),
+    }))
     .sort((left, right) => right.hours - left.hours);
 
-  if (bubbles.length === 0) return { bubbles, center: { x: 0, y: 0 }, extent: 0 };
+  if (bubbles.length === 0) {
+    return { bubbles, center: { x: 0, y: 0 }, extent: 0, maxHours: 0, bubblesByKey: new Map() };
+  }
 
-  packBubbleCluster(bubbles, maxHours || bubbles[0].hours);
+  const scaleHours = maxHours || bubbles[0].hours;
+  packBubbleCluster(bubbles, scaleHours);
+  const center = bubbleCenterOfMass(bubbles);
+  const bubblesByKey = new Map();
+  bubbles.forEach((bubble) => {
+    const matches = bubblesByKey.get(bubble.layoutKey) ?? [];
+    matches.push(bubble);
+    bubblesByKey.set(bubble.layoutKey, matches);
+  });
+  return { bubbles, center, extent: bubbleExtentFromCenter(bubbles, center), maxHours: scaleHours, bubblesByKey };
+}
+
+/** Derive a visible prefix from a cached full layout without running bubble packing again. */
+export function createBubbleLayoutView(layout, games) {
+  if (!layout.bubbles.length || !games.length) {
+    return { bubbles: [], center: { x: 0, y: 0 }, extent: 0 };
+  }
+
+  const matchOffsets = new Map();
+  const bubbles = [];
+  games.forEach((game) => {
+    if (game.hours <= 0) return;
+    const sourceHours = Number.isFinite(game.originalHours) ? game.originalHours : game.hours;
+    const key = bubbleLayoutKey(game.title, sourceHours);
+    const matches = layout.bubblesByKey.get(key);
+    const offset = matchOffsets.get(key) ?? 0;
+    const source = matches?.[offset];
+    if (!source) return;
+    matchOffsets.set(key, offset + 1);
+
+    const radius = game.hours === source.hours
+      ? source.radius
+      : Math.max(3, Math.sqrt(game.hours / layout.maxHours) * 52);
+    bubbles.push({ ...source, ...game, color: source.color, radius, x: source.x, y: source.y });
+  });
+
+  if (bubbles.length === 0) return { bubbles, center: { x: 0, y: 0 }, extent: 0 };
   const center = bubbleCenterOfMass(bubbles);
   return { bubbles, center, extent: bubbleExtentFromCenter(bubbles, center) };
 }
@@ -391,11 +435,15 @@ function bubbleExtentFromCenter(bubbles, center) {
 }
 
 export function formatHours(value) {
-  return new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(value);
+  return HOURS_FORMATTER.format(value);
 }
 
 export function formatPercent(value) {
-  return new Intl.NumberFormat(undefined, { style: "percent", maximumFractionDigits: 2 }).format(value);
+  return PERCENT_FORMATTER.format(value);
+}
+
+function bubbleLayoutKey(title, hours) {
+  return `${title}\u0000${hours}`;
 }
 
 function createSvg(container, viewBox, className, label) {

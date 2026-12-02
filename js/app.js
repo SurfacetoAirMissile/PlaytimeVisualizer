@@ -29,6 +29,7 @@ import {
   renderGamePlaytimePieChart,
   colorForTitle,
   createBubbleLayout,
+  createBubbleLayoutView,
 } from "./charts.js";
 
 // Keep the OCR implementation available for future work, but don't expose it in this UI yet.
@@ -36,6 +37,7 @@ const OCR_IMPORT_ENABLED = false;
 const COMBINED_COMPARISON_KEY = "combined";
 const AVAILABLE_THEMES = new Set(["default", "black-white", "hyperion", "jakobs", "dahl", "maliwan", "tediore", "torgue", "vladof"]);
 const store = createBrowserDatasetStore();
+const bubbleLayoutCache = new Map();
 const fileInput = document.querySelector("#file-input");
 const dropzone = document.querySelector("#dropzone");
 const feedback = document.querySelector("#upload-feedback");
@@ -109,6 +111,7 @@ let currentSourceOptions = [];
 let selectedSourceKeys = null;
 let selectedGameKey = COMBINED_COMPARISON_KEY;
 let activeGameOptionIndex = 0;
+let pendingLimitRenderFrame = null;
 
 initializeTheme();
 themeSelect.addEventListener("change", () => {
@@ -248,7 +251,7 @@ gameLimitInput.addEventListener("input", () => {
   if (displayLimitMode === "hours") hoursLimit = limit;
   else gameLimit = limit;
   syncSharedLimitSettings();
-  void renderDatasets();
+  scheduleLimitRender();
 });
 
 hoursLimitInput.addEventListener("change", () => {
@@ -259,7 +262,7 @@ hoursLimitInput.addEventListener("change", () => {
   }
   hoursLimit = selectedLimit >= Number(hoursLimitInput.max) ? null : selectedLimit;
   syncSharedLimitSettings();
-  void renderDatasets();
+  scheduleLimitRender();
 });
 
 function syncSharedLimitSettings() {
@@ -270,10 +273,18 @@ function syncSharedLimitSettings() {
   }
 }
 
+function scheduleLimitRender() {
+  if (pendingLimitRenderFrame !== null) return;
+  pendingLimitRenderFrame = window.requestAnimationFrame(() => {
+    pendingLimitRenderFrame = null;
+    void renderDatasets({ limitOnly: true });
+  });
+}
+
 displayLimitModeInput.addEventListener("change", () => {
   displayLimitMode = displayLimitModeInput.value === "hours" ? "hours" : "games";
   if (sharedView) sharedView.displayLimitMode = displayLimitMode;
-  void renderDatasets();
+  scheduleLimitRender();
 });
 
 gamePickerTrigger.addEventListener("click", () => {
@@ -854,9 +865,21 @@ function discardReviewItem(id) {
   pendingImports = pendingImports.filter((candidate) => candidate.id !== id);
 }
 
-async function renderDatasets() {
+async function renderDatasets({ limitOnly = false } = {}) {
+  if (!limitOnly && pendingLimitRenderFrame !== null) {
+    window.cancelAnimationFrame(pendingLimitRenderFrame);
+    pendingLimitRenderFrame = null;
+  }
   const datasets = await getActiveDatasets();
+  const openBreakdownIds = new Set(Array.from(
+    gameBreakdowns.querySelectorAll("details[open][data-dataset-id]"),
+    (details) => details.dataset.datasetId,
+  ));
   const enabledDatasets = datasets.filter((dataset) => dataset.enabled !== false);
+  const datasetIds = new Set(datasets.map((dataset) => dataset.id));
+  bubbleLayoutCache.forEach((_, id) => {
+    if (!datasetIds.has(id)) bubbleLayoutCache.delete(id);
+  });
   const maxGameCount = datasets.reduce((max, dataset) => Math.max(max, dataset.games.length), 0);
   if (gameLimit !== null && maxGameCount > 0 && gameLimit > maxGameCount) gameLimit = maxGameCount;
   const maxDatasetHours = datasets.reduce((max, dataset) => Math.max(
@@ -902,12 +925,15 @@ async function renderDatasets() {
     };
   });
   const enabledDisplayDatasets = displayDatasets.filter((dataset) => dataset.enabled !== false);
-  renderDatasetComparison(enabledDatasets);
+  if (!limitOnly) renderDatasetComparison(enabledDatasets);
   const maxCsvTotal = enabledDisplayDatasets.reduce((max, dataset) => Math.max(max, dataset.csvTotal), 0);
-  const maxBubbleHours = enabledDisplayDatasets.reduce((max, dataset) => dataset.games.reduce(
+  const maxBubbleHours = enabledDatasets.reduce((max, dataset) => dataset.games.reduce(
     (datasetMax, game) => Math.max(datasetMax, game.hours), max,
   ), 0);
-  const bubbleLayouts = enabledDisplayDatasets.map((dataset) => createBubbleLayout(dataset, maxBubbleHours));
+  const fullBubbleLayouts = enabledDatasets.map((dataset) => getCachedBubbleLayout(dataset, maxBubbleHours));
+  const bubbleLayouts = enabledDisplayDatasets.map((dataset, index) => (
+    createBubbleLayoutView(fullBubbleLayouts[index], dataset.games)
+  ));
   const maxBubbleExtent = bubbleLayouts.reduce((max, layout) => Math.max(max, layout.extent), 0);
   const displays = document.createDocumentFragment();
   const chartDisplays = {
@@ -929,7 +955,9 @@ async function renderDatasets() {
       layout: bubbleLayouts[index],
       maxExtent: maxBubbleExtent,
     }));
-    breakdowns.append(renderGameBreakdown(displayDataset, dataset.games.length));
+    breakdowns.append(renderGameBreakdown(displayDataset, dataset.games.length, {
+      open: openBreakdownIds.has(dataset.id),
+    }));
   });
 
   if (enabledDatasets.length === 0 && datasets.length > 0) {
@@ -945,6 +973,27 @@ async function renderDatasets() {
   emptyState.hidden = datasets.length > 0;
   sharedViewBanner.hidden = !sharedView;
   openShareDialogButton.textContent = sharedView ? "Share this view" : "Share data";
+}
+
+function getCachedBubbleLayout(dataset, maxHours) {
+  const fingerprint = `${document.documentElement.dataset.theme}:${bubbleLayoutFingerprint(dataset.games)}`;
+  const cached = bubbleLayoutCache.get(dataset.id);
+  if (cached?.fingerprint === fingerprint && cached.maxHours === maxHours) return cached.layout;
+
+  const layout = createBubbleLayout(dataset, maxHours);
+  bubbleLayoutCache.set(dataset.id, { fingerprint, maxHours, layout });
+  return layout;
+}
+
+function bubbleLayoutFingerprint(games) {
+  let hash = 2166136261;
+  games.forEach((game) => {
+    const value = `${game.title}\u0000${game.hours}\u0001`;
+    for (let index = 0; index < value.length; index += 1) {
+      hash = Math.imul(hash ^ value.charCodeAt(index), 16777619);
+    }
+  });
+  return `${games.length}:${hash >>> 0}`;
 }
 
 function renderDatasetComparison(datasets) {
@@ -1564,9 +1613,10 @@ function renderChartDisplay(dataset, kind, renderChart, chartOptions = {}) {
   return figure;
 }
 
-function renderGameBreakdown(dataset, totalGameCount) {
+function renderGameBreakdown(dataset, totalGameCount, { open = false } = {}) {
   const details = document.createElement("details");
   details.className = "game-list";
+  details.dataset.datasetId = dataset.id;
   const summary = document.createElement("summary");
   const name = document.createElement("span");
   name.textContent = dataset.displayName;
@@ -1593,10 +1643,21 @@ function renderGameBreakdown(dataset, totalGameCount) {
   });
   thead.append(headerRow);
   const tbody = document.createElement("tbody");
-  renderGameTable(tbody, dataset);
   table.append(thead, tbody);
   tableWrap.append(table);
   details.append(summary, tableWrap);
+
+  let tableLoaded = false;
+  const loadTable = () => {
+    if (!details.open || tableLoaded) return;
+    renderGameTable(tbody, dataset);
+    tableLoaded = true;
+  };
+  details.addEventListener("toggle", loadTable);
+  if (open) {
+    details.open = true;
+    loadTable();
+  }
   return details;
 }
 
