@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#101411">
+    <meta name="description" content="Upload Steam playtime CSVs and view game charts and hours in your browser.">
+    <title>Playtime Studio</title>
+    <link rel="icon" href="./favicon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="./styles.css">
+    <script type="module" src="./js/app.js"></script>
+  </head>
+  <body>
+    <div class="page-shell">
+      <header class="site-header">
+        <a class="brand" href="./">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 32 32" fill="none">
+              <path d="M5 24.5V7.5h8.2c4.2 0 6.7 2.2 6.7 5.8s-2.5 5.8-6.7 5.8H10v5.4H5Z" fill="currentColor"/>
+              <path d="M21 7.5h6v17h-6z" fill="currentColor" opacity=".55"/>
+              <circle cx="24" cy="4.7" r="2.2" fill="#101411"/>
+            </svg>
+          </span>
+          <span class="brand-name">PLAYTIME <span>STUDIO</span></span>
+        </a>
+        <div class="privacy-pill"><span class="privacy-dot"></span> PRIVATE BY DESIGN</div>
+      </header>
+
+      <main>
+        <section class="upload-panel" aria-labelledby="upload-heading">
+          <div class="upload-heading-row">
+            <h1 id="upload-heading">Upload playtime CSVs</h1>
+          </div>
+
+          <div id="dropzone" class="dropzone">
+            <div class="upload-icon" aria-hidden="true">
+              <svg viewBox="0 0 32 32" fill="none">
+                <path d="M16 21V5m0 0-6 6m6-6 6 6M6 20v6h20v-6" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </div>
+            <div class="dropzone-copy">
+              <p class="dropzone-title">Drop your CSV files here</p>
+              <p class="dropzone-subtitle">or choose them from your device</p>
+            </div>
+            <label class="button button-primary file-picker" for="file-input">
+              <input id="file-input" type="file" accept=".csv,text/csv" multiple>
+              <span>Choose CSVs</span>
+            </label>
+          </div>
+          <div class="upload-footer">
+            <p class="format-hint"><span class="file-chip">CSV</span> Game title + playtime hours · multiple files supported</p>
+            <p class="privacy-note"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 7V5a4 4 0 0 1 8 0v2m-9 0h10v7H3V7Z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><circle cx="8" cy="10" r="1" fill="currentColor"/></svg> Files stay in this tab. Nothing is uploaded or saved.</p>
+          </div>
+          <div id="upload-feedback" class="upload-feedback" role="status" aria-live="polite" hidden></div>
+        </section>
+
+        <section id="datasets-section" class="datasets-section" aria-labelledby="datasets-heading" hidden>
+          <div class="datasets-heading-row">
+            <div>
+              <p class="section-kicker">YOUR REPORTS</p>
+              <h2 id="datasets-heading">Playtime breakdown <span id="dataset-count" class="count-badge">0</span></h2>
+            </div>
+            <p class="compare-hint">Rename each dataset to make it yours.</p>
+          </div>
+          <div id="datasets" class="datasets-list"></div>
+        </section>
+
+        <section id="empty-state" class="empty-state" aria-label="No uploaded datasets">
+          <span class="empty-mark" aria-hidden="true">✳</span>
+          <p>Waiting on your first CSV.</p>
+          <span>Your reports will appear here.</span>
+        </section>
+      </main>
+
+      <footer class="site-footer">
+        <span>PLAYTIME STUDIO <span class="footer-dot">·</span> BROWSER-ONLY REPORTS</span>
+        <span>Made for the hours you meant to spend elsewhere.</span>
+      </footer>
+    </div>
+
+    <template id="dataset-template">
+      <article class="dataset-card">
+        <div class="dataset-card-header">
+          <div class="dataset-identity">
+            <span class="dataset-index" data-field="index" aria-hidden="true">01</span>
+            <div class="dataset-name-wrap">
+              <label class="field-caption" data-field="name-label">DISPLAY NAME</label>
+              <input class="dataset-name" data-field="display-name" type="text" maxlength="80" autocomplete="off" aria-label="Dataset display name">
+              <p class="source-name" data-field="source-name"></p>
+            </div>
+          </div>
+          <button class="button button-quiet remove-button" type="button" data-action="remove">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4h10M6 4V2.5h4V4m2 0-.6 9H4.6L4 4m3 2v4m2-4v4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            Remove
+          </button>
+        </div>
+
+        <div class="metrics-row">
+          <div class="metric-card">
+            <span class="metric-label">CSV PLAYTIME</span>
+            <strong data-field="csv-total">—</strong>
+            <span class="metric-unit">hours listed</span>
+          </div>
+          <div class="metric-card">
+            <span class="metric-label">GAMES</span>
+            <strong data-field="game-count">—</strong>
+            <span class="metric-unit">unique titles</span>
+          </div>
+          <div class="metric-card metric-score">
+            <span class="metric-label">PLAYTIME SIMILARITY <span class="info-mark" title="0 means playtime is evenly spread; 1 means one game accounts for all listed hours.">i</span></span>
+            <strong data-field="similarity">—</strong>
+            <span class="metric-unit">0 even <span class="metric-track"><i></i></span> 1 focused</span>
+          </div>
+        </div>
+
+        <div class="charts-section">
+          <div class="charts-heading">
+            <h3>At a glance</h3>
+            <span class="chart-note">Hover a mark for details</span>
+          </div>
+          <div class="chart-grid">
+            <figure class="chart-panel chart-panel-bar">
+              <figcaption><span class="chart-icon chart-icon-bar" aria-hidden="true">▰</span> Hours by game</figcaption>
+              <div class="chart-content" data-chart="bar"></div>
+            </figure>
+            <figure class="chart-panel chart-panel-pie">
+              <figcaption><span class="chart-icon chart-icon-pie" aria-hidden="true">◕</span> Playtime share</figcaption>
+              <div class="chart-content" data-chart="pie"></div>
+            </figure>
+            <figure class="chart-panel chart-panel-bubble">
+              <figcaption><span class="chart-icon chart-icon-bubble" aria-hidden="true">◉</span> Playtime by title</figcaption>
+              <div class="chart-content" data-chart="bubble"></div>
+            </figure>
+          </div>
+        </div>
+
+        <details class="game-list" open>
+          <summary>
+            <span>Game breakdown</span>
+            <span class="table-count" data-field="table-count"></span>
+            <span class="details-chevron" aria-hidden="true">⌄</span>
+          </summary>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">GAME</th>
+                  <th scope="col" class="numeric">HOURS</th>
+                  <th scope="col" class="numeric">SHARE OF CSV</th>
+                </tr>
+              </thead>
+              <tbody data-field="game-rows"></tbody>
+            </table>
+          </div>
+        </details>
+      </article>
+    </template>
+  </body>
+</html>

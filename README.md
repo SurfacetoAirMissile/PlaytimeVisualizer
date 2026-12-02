@@ -1,6 +1,25 @@
-# Playtime Report
+# Playtime Studio
 
-A small terminal-driven tool that turns a CSV of game titles and playtime hours into:
+Playtime Studio includes a browser-based report page and a Python command-line tool for turning Steam playtime CSVs into useful visualizations.
+
+## Browser app
+
+Preview locally by running `python -m http.server 8000` in the repository folder, then open `http://localhost:8000`. For the live site, publish the repository with GitHub Pages. No build step or runtime server is required for deployment. In the page, choose or drop one or more CSV files to see a playtime breakdown, game table, similarity score, and bar, pie, and bubble charts. Give each upload a display name that is more useful than its source filename; the name is only a label in the current tab.
+
+The browser app reads files locally. It recognizes common game/title and hours headers, headerless two-column CSVs, and comma, semicolon, tab, or pipe delimiters. Duplicate game titles are combined. CSV contents and display names are kept in memory only: nothing is uploaded to a server or retained after the page is refreshed or closed.
+
+### Publish with GitHub Pages
+
+1. Push the repository to GitHub.
+2. In the repository, open **Settings → Pages**.
+3. Under **Build and deployment**, choose **Deploy from a branch**, select the branch containing the site (usually `main`) and the `/(root)` folder, then save.
+4. Open the Pages URL shown in those settings. Changes to the static files publish from that branch automatically.
+
+The site uses relative asset paths and can be served from a GitHub project page subpath. There is no shared upload storage; accepting submissions for all visitors would require a backend or a separate authenticated publishing workflow.
+
+## Python command-line tool
+
+The CLI can turn a CSV of game titles and playtime hours into:
 
 - a white-background JPG with a proportional bar chart and a compact colour key;
 - a bubble-chart JPG, with circle area proportional to playtime;
@@ -15,7 +34,7 @@ Detailed graph images default to four times the base pixel dimensions. Set a dif
 
 The playtime-similarity score is a normalized concentration score calculated from the listed titles' hours (unaccounted hours are excluded): **0** means hours are perfectly evenly spread across titles, and **1** means all listed hours belong to one title. The score is included in each chart panel and in the Markdown report.
 
-## Requirements
+## Python CLI requirements
 
 - Python 3.10 or newer
 - Pillow
@@ -81,3 +100,7 @@ In guided mode, the tool asks whether to use dark mode.
 Single-input output files are named `<csv-name>_playtime_report.jpg` (bar), `<csv-name>_playtime_bubble.jpg`, `<csv-name>_playtime_pie.jpg`, `<csv-name>_playtime_overview.jpg` (all three graphs), and `<csv-name>_playtime_report.md`.
 
 The CSV should have a header row with recognizable title/game and playtime/hours columns (for example `Game,Playtime (hours)` or `game_name,playtime_hours`). A headerless two-column CSV is also accepted. Repeated game titles are combined, case-insensitively.
+
+## JavaScript parser tests
+
+With Node.js 18 or newer, run `npm test` from the repository root. The tests have no installed package dependencies.
