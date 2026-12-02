@@ -91,7 +91,7 @@ function initializeTheme() {
   let savedTheme = "default";
   try {
     const preference = window.localStorage.getItem("playtime-visualizer-theme");
-    if (preference === "black-white" || preference === "hyperion") savedTheme = preference;
+    if (preference === "black-white" || preference === "hyperion" || preference === "jakobs") savedTheme = preference;
   } catch {
     // Theme selection still works for this page when browser storage is unavailable.
   }
@@ -99,7 +99,7 @@ function initializeTheme() {
 }
 
 function applyTheme(theme, { persist = false } = {}) {
-  const selectedTheme = theme === "black-white" || theme === "hyperion" ? theme : "default";
+  const selectedTheme = theme === "black-white" || theme === "hyperion" || theme === "jakobs" ? theme : "default";
   document.documentElement.dataset.theme = selectedTheme;
   themeSelect.value = selectedTheme;
   if (!persist) return;

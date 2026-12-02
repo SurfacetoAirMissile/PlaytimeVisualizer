@@ -1,6 +1,7 @@
 const SVG_NS = "http://www.w3.org/2000/svg";
 const BLACK_WHITE_CHART_PALETTE = ["#f5f5f5", "#c9c9c9", "#a4a4a4", "#e2e2e2", "#b5b5b5", "#8f8f8f", "#d4d4d4", "#ededed"];
-const HYPERION_CHART_PALETTE = ["#ffd400", "#fff0a0", "#edb900", "#ffe65c", "#ffffff", "#ff4b55", "#e8c21b", "#fff8d8"];
+const HYPERION_CHART_PALETTE = ["#e5bf32", "#eee3bd", "#b8962f", "#d8cfae", "#f06b4d", "#8d7a3d", "#b9b19a", "#d74a4a"];
+const JAKOBS_CHART_PALETTE = ["#c88b42", "#d4d0c5", "#ad7048", "#b4b1a8", "#e0ad55", "#906343", "#9b7955", "#e4d7ba"];
 
 export function colorForTitle(title) {
   const normalized = title
@@ -17,6 +18,7 @@ export function colorForTitle(title) {
   }
   const theme = globalThis.document?.documentElement?.dataset?.theme;
   if (theme === "hyperion") return HYPERION_CHART_PALETTE[(hash >>> 0) % HYPERION_CHART_PALETTE.length];
+  if (theme === "jakobs") return JAKOBS_CHART_PALETTE[(hash >>> 0) % JAKOBS_CHART_PALETTE.length];
   if (theme === "black-white") return BLACK_WHITE_CHART_PALETTE[(hash >>> 0) % BLACK_WHITE_CHART_PALETTE.length];
   return `hsl(${(hash >>> 0) % 360} 61% 68%)`;
 }
