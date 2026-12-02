@@ -13,6 +13,7 @@ import {
   removeShareTokenFromUrl,
 } from "./share.js";
 import { selectTopGames } from "./game-filter.js";
+import { collectSharedGameCoverage } from "./compare.js";
 import { extractOcrGameRows, validateReviewRows } from "./review.js";
 import {
   formatHours,
@@ -20,12 +21,15 @@ import {
   renderBarChart,
   renderBubbleChart,
   renderPieChart,
+  renderDatasetTotalPieChart,
+  renderGamePlaytimePieChart,
   colorForTitle,
   createBubbleLayout,
 } from "./charts.js";
 
 // Keep the OCR implementation available for future work, but don't expose it in this UI yet.
 const OCR_IMPORT_ENABLED = false;
+const COMBINED_COMPARISON_KEY = "combined";
 const store = createBrowserDatasetStore();
 const fileInput = document.querySelector("#file-input");
 const dropzone = document.querySelector("#dropzone");
@@ -68,10 +72,25 @@ const chartDisplayLists = {
   bubble: document.querySelector("#bubble-displays"),
 };
 const gameBreakdowns = document.querySelector("#game-breakdowns");
+const sharedGameCount = document.querySelector("#shared-game-count");
+const sharedGameStatus = document.querySelector("#shared-game-status");
+const gameOverlapCount = document.querySelector("#game-overlap-count");
+const gameOverlapList = document.querySelector("#game-overlap-list");
+const gamePicker = document.querySelector("#game-picker");
+const gamePickerTrigger = document.querySelector("#game-picker-trigger");
+const gamePickerValue = document.querySelector("#game-picker-value");
+const gamePickerMeta = document.querySelector("#game-picker-meta");
+const gamePickerListbox = document.querySelector("#game-picker-listbox");
+const selectedGamePie = document.querySelector("#selected-game-pie");
+const selectedGameLegend = document.querySelector("#selected-game-legend");
 let gameLimit = null;
 let pendingImports = [];
 let ocrWorkerPromise = null;
 let sharedView = null;
+let currentComparisonDatasets = [];
+let currentComparisonOptions = [];
+let selectedGameKey = COMBINED_COMPARISON_KEY;
+let activeGameOptionIndex = 0;
 
 initializeTheme();
 themeSelect.addEventListener("change", () => {
@@ -210,6 +229,26 @@ gameLimitInput.addEventListener("input", () => {
   gameLimit = selectedLimit >= Number(gameLimitInput.max) ? null : selectedLimit;
   if (sharedView) sharedView.gameLimit = gameLimit;
   void renderDatasets();
+});
+
+gamePickerTrigger.addEventListener("click", () => {
+  setGamePickerOpen(gamePickerListbox.hidden);
+});
+
+gamePickerTrigger.addEventListener("keydown", handleGamePickerKeydown);
+
+gamePickerListbox.addEventListener("click", (event) => {
+  const option = event.target.closest('[role="option"][data-comparison-key]');
+  if (option) selectComparisonGame(option.dataset.comparisonKey);
+});
+
+gamePickerListbox.addEventListener("pointerover", (event) => {
+  const option = event.target.closest('[role="option"][data-option-index]');
+  if (option) setActiveGameOption(Number(option.dataset.optionIndex));
+});
+
+document.addEventListener("pointerdown", (event) => {
+  if (!gamePicker.contains(event.target)) setGamePickerOpen(false);
 });
 
 openShareDialogButton.addEventListener("click", () => {
@@ -708,6 +747,7 @@ async function renderDatasets() {
       csvTotal: games.reduce((sum, game) => sum + game.hours, 0),
     };
   });
+  renderDatasetComparison(datasets);
   const maxCsvTotal = displayDatasets.reduce((max, dataset) => Math.max(max, dataset.csvTotal), 0);
   const maxBubbleHours = displayDatasets.reduce((max, dataset) => dataset.games.reduce(
     (datasetMax, game) => Math.max(datasetMax, game.hours), max,
@@ -742,6 +782,263 @@ async function renderDatasets() {
   emptyState.hidden = datasets.length > 0;
   sharedViewBanner.hidden = !sharedView;
   openShareDialogButton.textContent = sharedView ? "Share this view" : "Share data";
+}
+
+function renderDatasetComparison(datasets) {
+  const sharedGames = collectSharedGameCoverage(datasets);
+  const totalDatasetCount = datasets.length;
+  currentComparisonDatasets = datasets;
+  currentComparisonOptions = [
+    { key: COMBINED_COMPARISON_KEY, type: "combined", title: "Combined playtime" },
+    ...sharedGames.map((game) => ({
+      key: `game:${comparisonGameKey(game.title)}`,
+      type: "game",
+      title: game.title,
+      game,
+    })),
+  ];
+  sharedGameCount.textContent = sharedGames.length.toLocaleString();
+  sharedGameStatus.textContent = `Only titles present in 2 or more of ${totalDatasetCount.toLocaleString()} datasets are listed. The games-per-display limit does not apply.`;
+  gameOverlapCount.textContent = `${sharedGames.length.toLocaleString()} ${sharedGames.length === 1 ? "title" : "titles"}`;
+
+  renderGamePicker(currentComparisonOptions, datasets);
+  renderGameOverlapTable(gameOverlapList, sharedGames, datasets);
+}
+
+function renderGamePicker(options, datasets) {
+  const selectedOption = options.find((option) => option.key === selectedGameKey) ?? options[0] ?? null;
+  selectedGameKey = selectedOption?.key ?? null;
+  const selectedIndex = selectedOption ? options.indexOf(selectedOption) : -1;
+  activeGameOptionIndex = Math.max(0, selectedIndex);
+  gamePickerValue.textContent = selectedOption?.title ?? "No comparison available";
+  const combinedHours = datasets.reduce((total, dataset) => (
+    total + dataset.games.reduce((sum, game) => sum + game.hours, 0)
+  ), 0);
+  gamePickerMeta.textContent = selectedOption?.type === "game"
+    ? `${selectedOption.game.datasetCount} of ${datasets.length} datasets · ${formatHours(selectedOption.game.totalHours)} h total`
+    : `${datasets.length} datasets · ${formatHours(combinedHours)} h total`;
+  gamePickerTrigger.disabled = !selectedOption;
+  gamePickerTrigger.setAttribute("aria-valuetext", gamePickerMeta.textContent);
+
+  const optionElements = document.createDocumentFragment();
+  options.forEach((comparisonOption, index) => {
+    const option = document.createElement("div");
+    option.id = `game-picker-option-${index}`;
+    option.className = `game-picker-option${comparisonOption.type === "combined" ? " game-picker-option-combined" : ""}`;
+    option.dataset.optionIndex = String(index);
+    option.dataset.comparisonKey = comparisonOption.key;
+    option.setAttribute("role", "option");
+    option.setAttribute("aria-selected", String(comparisonOption.key === selectedGameKey));
+
+    const copy = document.createElement("span");
+    copy.className = "game-picker-option-copy";
+    const title = document.createElement("strong");
+    title.textContent = comparisonOption.title;
+    const meta = document.createElement("small");
+    meta.textContent = comparisonOption.type === "game"
+      ? `${comparisonOption.game.datasetCount} / ${datasets.length} datasets · ${formatHours(comparisonOption.game.totalHours)} h`
+      : `${datasets.length} datasets · ${formatHours(combinedHours)} h · all titles`;
+    copy.append(title, meta);
+    const marker = document.createElement("span");
+    marker.className = "game-picker-option-marker";
+    marker.setAttribute("aria-hidden", "true");
+    marker.textContent = comparisonOption.key === selectedGameKey ? "✓" : "";
+    option.append(copy, marker);
+    optionElements.append(option);
+  });
+  gamePickerListbox.replaceChildren(optionElements);
+  setGamePickerOpen(false);
+  renderSelectedComparison(selectedOption, datasets);
+}
+
+function renderSelectedComparison(option, datasets) {
+  if (!option) {
+    selectedGamePie.replaceChildren();
+    selectedGameLegend.replaceChildren();
+    return;
+  }
+
+  if (option.type === "combined") {
+    renderDatasetTotalPieChart(selectedGamePie, datasets);
+    renderDatasetTotalLegend(selectedGameLegend, datasets);
+    return;
+  }
+
+  const game = option.game;
+  renderGamePlaytimePieChart(selectedGamePie, game, datasets);
+  const totalHours = game.totalHours;
+  const legend = document.createDocumentFragment();
+  datasets.forEach((dataset, index) => {
+    const hours = game.datasetHours[index];
+    const item = document.createElement("li");
+    const swatch = document.createElement("i");
+    swatch.className = "dataset-total-swatch";
+    swatch.style.backgroundColor = colorForTitle(dataset.id || dataset.displayName);
+    swatch.setAttribute("aria-hidden", "true");
+    const details = document.createElement("span");
+    details.className = "dataset-total-contributor";
+    const name = document.createElement("strong");
+    name.textContent = dataset.displayName;
+    const stats = document.createElement("small");
+    stats.textContent = hours === null
+      ? "Not in dataset"
+      : `${formatHours(hours)} h · ${formatPercent(totalHours > 0 ? hours / totalHours : 0)}`;
+    details.append(name, stats);
+    item.append(swatch, details);
+    legend.append(item);
+  });
+  selectedGameLegend.replaceChildren(legend);
+}
+
+function comparisonGameKey(title) {
+  return title.trim().toLocaleLowerCase();
+}
+
+function setGamePickerOpen(open) {
+  const isOpen = open && !gamePickerTrigger.disabled;
+  gamePickerListbox.hidden = !isOpen;
+  gamePickerTrigger.setAttribute("aria-expanded", String(isOpen));
+  if (isOpen) {
+    const selectedIndex = currentComparisonOptions.findIndex((option) => option.key === selectedGameKey);
+    setActiveGameOption(selectedIndex >= 0 ? selectedIndex : 0);
+  } else {
+    gamePickerTrigger.removeAttribute("aria-activedescendant");
+    gamePickerListbox.querySelector(".is-active")?.classList.remove("is-active");
+  }
+}
+
+function setActiveGameOption(index) {
+  const options = Array.from(gamePickerListbox.querySelectorAll('[role="option"]'));
+  if (options.length === 0) return;
+  activeGameOptionIndex = (index + options.length) % options.length;
+  gamePickerListbox.querySelector(".is-active")?.classList.remove("is-active");
+  const option = options[activeGameOptionIndex];
+  option.classList.add("is-active");
+  gamePickerTrigger.setAttribute("aria-activedescendant", option.id);
+  option.scrollIntoView?.({ block: "nearest" });
+}
+
+function handleGamePickerKeydown(event) {
+  const isOpen = !gamePickerListbox.hidden;
+  const optionCount = currentComparisonOptions.length;
+  if (optionCount === 0) return;
+
+  if (event.key === "Tab" && isOpen) {
+    setGamePickerOpen(false);
+    return;
+  }
+
+  if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+    event.preventDefault();
+    if (!isOpen) {
+      setGamePickerOpen(true);
+      return;
+    }
+    setActiveGameOption(activeGameOptionIndex + (event.key === "ArrowDown" ? 1 : -1));
+    return;
+  }
+
+  if (event.key === "Home" || event.key === "End") {
+    if (!isOpen) return;
+    event.preventDefault();
+    setActiveGameOption(event.key === "Home" ? 0 : optionCount - 1);
+    return;
+  }
+
+  if (event.key === "Enter" || event.key === " ") {
+    event.preventDefault();
+    if (!isOpen) setGamePickerOpen(true);
+    else selectComparisonGame(activeGameOptionIndex);
+    return;
+  }
+
+  if (event.key === "Escape" && isOpen) {
+    event.preventDefault();
+    setGamePickerOpen(false);
+  }
+}
+
+function selectComparisonGame(key) {
+  const selected = currentComparisonOptions.find((option) => option.key === key);
+  if (!selected) return;
+  selectedGameKey = selected.key;
+  renderGamePicker(currentComparisonOptions, currentComparisonDatasets);
+  gamePickerTrigger.focus();
+}
+
+function renderDatasetTotalLegend(container, datasets) {
+  const totals = datasets.map((dataset) => ({
+    ...dataset,
+    totalHours: dataset.games.reduce((sum, game) => sum + game.hours, 0),
+  }));
+  const combinedHours = totals.reduce((sum, dataset) => sum + dataset.totalHours, 0);
+  const fragment = document.createDocumentFragment();
+  totals.forEach((dataset) => {
+    const item = document.createElement("li");
+    const swatch = document.createElement("i");
+    swatch.className = "dataset-total-swatch";
+    swatch.style.backgroundColor = colorForTitle(dataset.id || dataset.displayName);
+    swatch.setAttribute("aria-hidden", "true");
+    const details = document.createElement("span");
+    details.className = "dataset-total-contributor";
+    const name = document.createElement("strong");
+    name.textContent = dataset.displayName;
+    const stats = document.createElement("small");
+    const share = combinedHours > 0 ? dataset.totalHours / combinedHours : 0;
+    stats.textContent = `${formatHours(dataset.totalHours)} h · ${formatPercent(share)}`;
+    details.append(name, stats);
+    item.append(swatch, details);
+    fragment.append(item);
+  });
+  container.replaceChildren(fragment);
+}
+
+function renderGameOverlapTable(container, games, datasets) {
+  if (games.length === 0) {
+    const empty = document.createElement("p");
+    empty.className = "game-overlap-empty";
+    empty.textContent = "No game titles are present in multiple datasets yet.";
+    container.replaceChildren(empty);
+    return;
+  }
+
+  const table = document.createElement("table");
+  const thead = document.createElement("thead");
+  const headerRow = document.createElement("tr");
+  ["GAME", "DATASETS", ...datasets.map((dataset) => `${dataset.displayName} · HOURS`)].forEach((text, index) => {
+    const header = document.createElement("th");
+    header.scope = "col";
+    if (index > 0) header.className = "numeric";
+    header.textContent = text;
+    if (index > 1) header.title = `${datasets[index - 2].displayName} playtime in hours`;
+    headerRow.append(header);
+  });
+  thead.append(headerRow);
+
+  const tbody = document.createElement("tbody");
+  games.forEach((game) => {
+    const row = document.createElement("tr");
+    const nameCell = document.createElement("td");
+    const name = document.createElement("span");
+    name.className = "game-cell";
+    const swatch = document.createElement("span");
+    swatch.className = "game-swatch";
+    swatch.style.backgroundColor = colorForTitle(game.title);
+    swatch.setAttribute("aria-hidden", "true");
+    const title = document.createElement("span");
+    title.textContent = game.title;
+    name.append(swatch, title);
+    nameCell.append(name);
+
+    const coverageCell = numericCell(`${game.datasetCount} / ${datasets.length}`);
+    row.append(nameCell, coverageCell);
+    game.datasetHours.forEach((hours) => {
+      row.append(numericCell(hours === null ? "—" : `${formatHours(hours)} h`));
+    });
+    tbody.append(row);
+  });
+  table.append(thead, tbody);
+  container.replaceChildren(table);
 }
 
 async function getActiveDatasets() {

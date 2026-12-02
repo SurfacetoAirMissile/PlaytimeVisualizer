@@ -137,6 +137,50 @@
               <input id="game-limit" type="range" min="1" max="1" value="1" step="1" aria-describedby="game-limit-hint">
             </div>
           </div>
+          <section class="shared-game-comparison" aria-labelledby="shared-game-heading">
+            <div class="report-group-heading">
+              <h3 id="shared-game-heading">Game overlap</h3>
+              <span>All datasets · sorted by how many contain each title</span>
+            </div>
+            <div class="shared-game-count-panel game-overlap-count-panel" aria-live="polite">
+              <span class="metric-label">GAMES IN MULTIPLE DATASETS</span>
+              <strong id="shared-game-count">0</strong>
+              <p id="shared-game-status">Only titles found in at least two datasets are included.</p>
+            </div>
+            <figure class="selected-game-chart-card" aria-labelledby="selected-game-chart-heading">
+              <div class="selected-game-chart-header">
+                <div>
+                  <h4 id="selected-game-chart-heading">Playtime breakdown</h4>
+                  <p>Choose combined playtime or a shared title to compare each dataset.</p>
+                </div>
+                <div id="game-picker" class="game-picker">
+                  <button id="game-picker-trigger" class="game-picker-trigger" type="button" role="combobox"
+                    aria-label="Choose combined or game playtime comparison" aria-haspopup="listbox"
+                    aria-expanded="false" aria-controls="game-picker-listbox">
+                    <span class="game-picker-current">
+                      <strong id="game-picker-value">Choose a game</strong>
+                      <small id="game-picker-meta">Select a title</small>
+                    </span>
+                    <span class="game-picker-chevron" aria-hidden="true">⌄</span>
+                  </button>
+                  <div id="game-picker-listbox" class="game-picker-listbox" role="listbox"
+                    aria-label="Combined playtime and shared games ordered by dataset coverage and total playtime" hidden></div>
+                </div>
+              </div>
+              <div class="selected-game-chart-content">
+                <div id="selected-game-pie" class="selected-game-pie"></div>
+                <ul id="selected-game-legend" class="selected-game-legend"></ul>
+              </div>
+            </figure>
+            <details class="game-list game-overlap-details">
+              <summary>
+                <span>Shared game list</span>
+                <span id="game-overlap-count" class="table-count">0 titles</span>
+                <span class="details-chevron" aria-hidden="true">⌄</span>
+              </summary>
+              <div id="game-overlap-list" class="table-wrap game-overlap-table-wrap"></div>
+            </details>
+          </section>
           <div id="datasets" class="reports-layout">
             <section class="display-settings" aria-labelledby="display-settings-heading">
               <div class="report-group-heading">

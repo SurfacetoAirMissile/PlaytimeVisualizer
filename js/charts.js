@@ -100,6 +100,79 @@ export function renderPieChart(container, dataset) {
   bindChartTooltip(svg);
 }
 
+export function renderDatasetTotalPieChart(container, datasets) {
+  const segments = datasets
+    .map((dataset) => {
+      const hours = dataset.games.reduce((sum, game) => sum + game.hours, 0);
+      return {
+        title: dataset.displayName,
+        hours,
+        color: colorForTitle(dataset.id || dataset.displayName),
+        shareDescription: "of combined playtime across all datasets",
+        shareLabel: "TOTAL SHARE",
+      };
+    });
+  renderDatasetPie(container, segments, "Combined playtime split by dataset across all titles");
+}
+
+export function renderGamePlaytimePieChart(container, game, datasets) {
+  const segments = datasets.map((dataset, index) => ({
+    title: dataset.displayName,
+    hours: game.datasetHours[index] ?? 0,
+    color: colorForTitle(dataset.id || dataset.displayName),
+    shareDescription: `of recorded playtime for ${game.title}`,
+    shareLabel: "GAME SHARE",
+  }));
+  renderDatasetPie(container, segments, `${game.title}: playtime split by dataset`);
+}
+
+function renderDatasetPie(container, segments, accessibleLabel) {
+  const positiveSegments = segments.filter((dataset) => dataset.hours > 0);
+  const total = positiveSegments.reduce((sum, segment) => sum + segment.hours, 0);
+  if (total <= 0) {
+    const empty = document.createElement("p");
+    empty.className = "comparison-pie-empty";
+    empty.textContent = "No recorded playtime";
+    container.replaceChildren(empty);
+    return;
+  }
+
+  const svg = createSvg(container, "0 0 240 240", "pie-chart comparison-pie-chart",
+    accessibleLabel);
+  const cx = 120;
+  const cy = 120;
+  const radius = 106;
+  if (positiveSegments.length === 1) {
+    const circle = svgElement("circle", {
+      cx,
+      cy,
+      r: radius,
+      fill: positiveSegments[0].color,
+      stroke: "var(--surface)",
+      "stroke-width": 1,
+    });
+    makeInteractivePoint(circle, positiveSegments[0], positiveSegments[0].hours / total);
+    svg.append(circle);
+    bindChartTooltip(svg);
+    return;
+  }
+
+  let angle = -Math.PI / 2;
+  positiveSegments.forEach((segment) => {
+    const nextAngle = angle + (segment.hours / total) * Math.PI * 2;
+    const path = svgElement("path", {
+      d: pieSegmentPath(cx, cy, radius, angle, nextAngle),
+      fill: segment.color,
+      stroke: "var(--surface)",
+      "stroke-width": 1,
+    });
+    makeInteractivePoint(path, segment, segment.hours / total);
+    svg.append(path);
+    angle = nextAngle;
+  });
+  bindChartTooltip(svg);
+}
+
 export function createBubbleLayout(dataset, maxHours) {
   const bubbles = dataset.games
     .filter((game) => game.hours > 0)
@@ -364,12 +437,14 @@ let activeDataPoint;
 
 function makeInteractivePoint(element, game, share) {
   const color = game.color ?? colorForTitle(game.title);
-  const details = `${game.title}: ${formatHours(game.hours)} hours, ${formatPercent(share)} of listed playtime`;
+  const shareDescription = game.shareDescription ?? "of listed playtime";
+  const details = `${game.title}: ${formatHours(game.hours)} hours, ${formatPercent(share)} ${shareDescription}`;
   element.classList.add("chart-data-point");
   element.dataset.gameTitle = game.title;
   element.dataset.gameHours = String(game.hours);
   element.dataset.gameShare = String(share);
   element.dataset.gameColor = color;
+  element.dataset.gameShareLabel = game.shareLabel ?? "SHARE";
   element.setAttribute("role", "img");
   element.setAttribute("tabindex", "-1");
   element.setAttribute("aria-label", details);
@@ -444,6 +519,7 @@ function getChartTooltip() {
   chartTooltip._swatch = hours.swatch;
   chartTooltip._hours = hours.value;
   chartTooltip._share = share.value;
+  chartTooltip._shareLabel = share.row.querySelector(".chart-tooltip-label");
   document.body.append(chartTooltip);
   return chartTooltip;
 }
@@ -475,6 +551,7 @@ function showChartTooltip(point, tooltip, x, y) {
   tooltip._title.textContent = point.dataset.gameTitle;
   tooltip._hours.textContent = `${formatHours(Number(point.dataset.gameHours))} h`;
   tooltip._share.textContent = formatPercent(Number(point.dataset.gameShare));
+  tooltip._shareLabel.textContent = point.dataset.gameShareLabel || "SHARE";
   tooltip._swatch.style.backgroundColor = point.dataset.gameColor;
   tooltip.hidden = false;
   tooltip.setAttribute("aria-hidden", "false");
