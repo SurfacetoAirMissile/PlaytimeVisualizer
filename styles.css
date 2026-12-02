@@ -546,8 +546,10 @@ h1, h2, h3, p { margin-top: 0; }
 .game-limit-copy { min-width: 0; }
 .game-limit-copy .field-caption { margin-bottom: 5px; }
 .game-limit-copy p { margin: 0; color: var(--text-faint); font-size: 10px; }
-.game-limit-control { width: min(460px, 52%); display: flex; align-items: center; gap: 16px; }
+.game-limit-control { width: min(560px, 62%); display: flex; align-items: center; gap: 14px; }
+#display-limit-mode { min-width: 142px; min-height: 31px; padding: 0 25px 0 9px; color: var(--text); border: 1px solid var(--line); border-radius: 4px; background: var(--surface-muted); font: 10px var(--sans); cursor: pointer; }
 #game-limit { width: 100%; min-width: 80px; accent-color: var(--accent); cursor: pointer; }
+#hours-limit { width: 94px; min-height: 31px; padding: 0 8px; color: var(--text); border: 1px solid var(--line); border-radius: 4px; background: var(--surface-muted); font: 14px var(--mono); text-align: right; }
 #game-limit-value { flex: 0 0 auto; color: var(--text); font: 700 18px/1 var(--display); font-variant-numeric: tabular-nums; letter-spacing: -.03em; white-space: nowrap; }
 .reports-layout { display: grid; gap: 30px; }
 .display-settings, .game-breakdowns { min-width: 0; }
@@ -1361,7 +1363,9 @@ h1, h2, h3, p { margin-top: 0; }
   .share-dialog-actions, .share-output-actions { align-items: stretch; flex-direction: column; }
   .share-dialog-actions .button, .share-output-actions .button { width: 100%; }
   .game-limit-panel { align-items: stretch; flex-direction: column; gap: 12px; padding: 13px 14px; }
-  .game-limit-control { width: 100%; }
+  .game-limit-control { width: 100%; gap: 10px; }
+  #display-limit-mode { min-width: 128px; padding-left: 6px; font-size: 9px; }
+  #hours-limit { width: 82px; }
   .shared-game-comparison { padding: 14px 12px; }
   .selected-game-chart-card { padding: 12px 10px; }
   .selected-game-chart-header { align-items: stretch; flex-direction: column; gap: 10px; }

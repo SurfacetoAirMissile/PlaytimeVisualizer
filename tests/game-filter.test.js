@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { selectTopGames } from "../js/game-filter.js";
+import { selectFirstHours, selectTopGames } from "../js/game-filter.js";
 
 test("selectTopGames keeps the most-played titles without mutating the source games", () => {
   const games = [
@@ -29,4 +29,37 @@ test("selectTopGames returns every game when the limit is unbounded or covers th
   assert.equal(selectTopGames(games), games);
   assert.equal(selectTopGames(games, Infinity), games);
   assert.equal(selectTopGames(games, 2), games);
+});
+
+test("selectFirstHours sorts by playtime and clips the final game to the remaining hours", () => {
+  const games = [
+    { title: "Forty hours", hours: 40 },
+    { title: "Thirty-nine hours", hours: 39 },
+    { title: "Forty-one hours", hours: 41 },
+  ];
+
+  assert.deepEqual(selectFirstHours(games, 50), [
+    { title: "Forty-one hours", hours: 41 },
+    { title: "Forty hours", hours: 9, originalHours: 40 },
+  ]);
+  assert.deepEqual(games.map((game) => game.hours), [40, 39, 41]);
+});
+
+test("selectFirstHours clips source breakdowns proportionally and leaves unbounded datasets alone", () => {
+  const games = [
+    { title: "A", hours: 6, sourceHours: [{ source: "Steam", hours: 4 }, { source: "Other", hours: 2 }] },
+    { title: "B", hours: 4, sourceHours: [{ source: "Steam", hours: 2 }, { source: "Other", hours: 2 }] },
+  ];
+
+  assert.deepEqual(selectFirstHours(games, 8), [
+    { title: "A", hours: 6, sourceHours: [{ source: "Steam", hours: 4 }, { source: "Other", hours: 2 }] },
+    {
+      title: "B",
+      hours: 2,
+      originalHours: 4,
+      sourceHours: [{ source: "Steam", hours: 1 }, { source: "Other", hours: 1 }],
+    },
+  ]);
+  assert.equal(selectFirstHours(games, 10), games);
+  assert.deepEqual(selectFirstHours(games, 0), []);
 });

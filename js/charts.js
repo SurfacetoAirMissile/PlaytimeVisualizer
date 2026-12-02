@@ -458,10 +458,14 @@ function makeInteractivePoint(element, game, share) {
     ? [...new Set(game.sourceHours.map((item) => String(item?.source ?? "").trim() || "No source"))]
     : [];
   const sourceDescription = sources.length > 0 ? `, source: ${sources.join(", ")}` : "";
-  const details = `${game.title}: ${formatHours(game.hours)} hours, ${formatPercent(share)} ${shareDescription}${sourceDescription}`;
+  const playtimeDescription = Number.isFinite(game.originalHours)
+    ? `${formatHours(game.hours)} hours shown from ${formatHours(game.originalHours)} recorded`
+    : `${formatHours(game.hours)} hours`;
+  const details = `${game.title}: ${playtimeDescription}, ${formatPercent(share)} ${shareDescription}${sourceDescription}`;
   element.classList.add("chart-data-point");
   element.dataset.gameTitle = game.title;
   element.dataset.gameHours = String(game.hours);
+  if (Number.isFinite(game.originalHours)) element.dataset.gameOriginalHours = String(game.originalHours);
   element.dataset.gameShare = String(share);
   element.dataset.gameColor = color;
   element.dataset.gameShareLabel = game.shareLabel ?? "SHARE";
@@ -574,7 +578,11 @@ function showChartTooltip(point, tooltip, x, y) {
   }
 
   tooltip._title.textContent = point.dataset.gameTitle;
-  tooltip._hours.textContent = `${formatHours(Number(point.dataset.gameHours))} h`;
+  const hours = Number(point.dataset.gameHours);
+  const originalHours = Number(point.dataset.gameOriginalHours);
+  tooltip._hours.textContent = Number.isFinite(originalHours)
+    ? `${formatHours(hours)} h (of ${formatHours(originalHours)} h)`
+    : `${formatHours(hours)} h`;
   tooltip._share.textContent = formatPercent(Number(point.dataset.gameShare));
   tooltip._shareLabel.textContent = point.dataset.gameShareLabel || "SHARE";
   tooltip._swatch.style.backgroundColor = point.dataset.gameColor;

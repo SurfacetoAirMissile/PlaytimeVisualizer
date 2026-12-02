@@ -7,3 +7,28 @@ export function selectTopGames(games, limit = Infinity) {
     .sort((left, right) => right.hours - left.hours)
     .slice(0, count);
 }
+
+/** Return the most-played games up to an hours budget, clipping the last game to fit. */
+export function selectFirstHours(games, limit = Infinity) {
+  const totalHours = games.reduce((sum, game) => sum + game.hours, 0);
+  if (!Number.isFinite(limit) || limit >= totalHours) return games;
+
+  let remainingHours = Math.max(0, limit);
+  const selected = [];
+  const sortedGames = [...games].sort((left, right) => right.hours - left.hours);
+  for (const game of sortedGames) {
+    if (remainingHours <= 0) break;
+    if (game.hours <= remainingHours) {
+      selected.push(game);
+      remainingHours -= game.hours;
+      continue;
+    }
+
+    const sourceHours = Array.isArray(game.sourceHours) && game.hours > 0
+      ? game.sourceHours.map((item) => ({ ...item, hours: item.hours * (remainingHours / game.hours) }))
+      : game.sourceHours;
+    selected.push({ ...game, hours: remainingHours, originalHours: game.hours, ...(sourceHours ? { sourceHours } : {}) });
+    remainingHours = 0;
+  }
+  return selected;
+}

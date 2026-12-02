@@ -31,6 +31,8 @@ test("share tokens round-trip selected dataset rows and the games-per-display se
   assert.deepEqual(await decodeShareToken(token), {
     version: 1,
     gameLimit: 2,
+    displayLimitMode: "games",
+    hoursLimit: null,
     datasets: [{
       displayName: "Library A",
       games: [
@@ -41,6 +43,27 @@ test("share tokens round-trip selected dataset rows and the games-per-display se
   });
   assert.equal(token.includes("local-only-id"), false);
   assert.equal(token.includes("private-filename.csv"), false);
+});
+
+test("share tokens preserve first-hours display settings", async () => {
+  const token = await encodeShareToken({
+    version: 1,
+    gameLimit: 2,
+    displayLimitMode: "hours",
+    hoursLimit: 50,
+    datasets: snapshot.datasets,
+  });
+  const decoded = await decodeShareToken(token);
+  assert.equal(decoded.displayLimitMode, "hours");
+  assert.equal(decoded.hoursLimit, 50);
+  assert.equal(decoded.gameLimit, 2);
+});
+
+test("older share snapshots default to games mode and an unset hours cap", async () => {
+  const token = await encodeShareToken({ version: 1, gameLimit: null, datasets: snapshot.datasets });
+  const decoded = await decodeShareToken(token);
+  assert.equal(decoded.displayLimitMode, "games");
+  assert.equal(decoded.hoursLimit, null);
 });
 
 test("share tokens preserve optional per-source playtime", async () => {
@@ -94,4 +117,16 @@ test("share codec rejects invalid, empty, and out-of-range data", async () => {
     gameLimit: null,
     datasets: [{ displayName: "Zero hours", games: [{ title: "Game", hours: 0 }] }],
   }), /recorded playtime/);
+  await assert.rejects(() => encodeShareToken({
+    version: 1,
+    gameLimit: null,
+    displayLimitMode: "days",
+    datasets: snapshot.datasets,
+  }), /invalid display-limit mode/);
+  await assert.rejects(() => encodeShareToken({
+    version: 1,
+    gameLimit: null,
+    hoursLimit: 0,
+    datasets: snapshot.datasets,
+  }), /invalid first-hours setting/);
 });

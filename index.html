@@ -134,12 +134,17 @@
           </div>
           <div class="game-limit-panel">
             <div class="game-limit-copy">
-              <label class="field-caption" for="game-limit">GAMES PER DISPLAY</label>
+              <label class="field-caption" for="display-limit-mode">DISPLAY LIMIT</label>
               <p id="game-limit-hint">Set a shared cap on the most-played titles in each file.</p>
             </div>
             <div class="game-limit-control">
-              <output id="game-limit-value" for="game-limit" aria-live="polite">1 / 1</output>
-              <input id="game-limit" type="range" min="1" max="1" value="1" step="1" aria-describedby="game-limit-hint">
+              <select id="display-limit-mode" aria-label="Display limit mode" aria-describedby="game-limit-hint">
+                <option value="games">Games per display</option>
+                <option value="hours">First X hours</option>
+              </select>
+              <output id="game-limit-value" for="game-limit hours-limit" aria-live="polite">1 / 1</output>
+              <input id="game-limit" type="range" min="1" max="1" value="1" step="1" aria-label="Display limit" aria-describedby="game-limit-hint">
+              <input id="hours-limit" type="number" min="1" max="1" value="1" step="1" inputmode="numeric" aria-label="First X hours" aria-describedby="game-limit-hint" hidden>
             </div>
           </div>
           <section class="shared-game-comparison" aria-labelledby="shared-game-heading">

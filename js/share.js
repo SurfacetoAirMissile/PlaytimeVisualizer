@@ -134,7 +134,16 @@ function normalizeSnapshot(snapshot) {
     throw new Error("The share contains an invalid games-per-display setting.");
   }
 
-  return { version: 1, gameLimit, datasets };
+  const displayLimitMode = snapshot.displayLimitMode ?? "games";
+  if (displayLimitMode !== "games" && displayLimitMode !== "hours") {
+    throw new Error("The share contains an invalid display-limit mode.");
+  }
+  const hoursLimit = snapshot.hoursLimit ?? null;
+  if (hoursLimit !== null && (!Number.isSafeInteger(hoursLimit) || hoursLimit < 1)) {
+    throw new Error("The share contains an invalid first-hours setting.");
+  }
+
+  return { version: 1, gameLimit, displayLimitMode, hoursLimit, datasets };
 }
 
 function normalizeSourceHours(sourceHours, expectedHours, datasetIndex, gameIndex) {

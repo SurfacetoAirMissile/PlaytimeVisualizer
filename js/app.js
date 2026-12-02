@@ -12,7 +12,7 @@ import {
   getShareTokenFromHash,
   removeShareTokenFromUrl,
 } from "./share.js";
-import { selectTopGames } from "./game-filter.js";
+import { selectFirstHours, selectTopGames } from "./game-filter.js";
 import {
   collectAvailableSources,
   collectSharedGameCoverage,
@@ -53,7 +53,10 @@ const datasetsSection = document.querySelector("#datasets-section");
 const datasetsContainer = document.querySelector("#datasets");
 const datasetCount = document.querySelector("#dataset-count");
 const gameLimitInput = document.querySelector("#game-limit");
+const hoursLimitInput = document.querySelector("#hours-limit");
 const gameLimitValue = document.querySelector("#game-limit-value");
+const gameLimitHint = document.querySelector("#game-limit-hint");
+const displayLimitModeInput = document.querySelector("#display-limit-mode");
 const emptyState = document.querySelector("#empty-state");
 const shareDialog = document.querySelector("#share-dialog");
 const shareDatasetList = document.querySelector("#share-dataset-list");
@@ -95,6 +98,8 @@ const sourceFilterOptions = document.querySelector("#source-filter-options");
 const selectedGamePie = document.querySelector("#selected-game-pie");
 const selectedGameLegend = document.querySelector("#selected-game-legend");
 let gameLimit = null;
+let displayLimitMode = "games";
+let hoursLimit = null;
 let pendingImports = [];
 let ocrWorkerPromise = null;
 let sharedView = null;
@@ -239,8 +244,34 @@ window.addEventListener("pagehide", () => {
 
 gameLimitInput.addEventListener("input", () => {
   const selectedLimit = Number(gameLimitInput.value);
-  gameLimit = selectedLimit >= Number(gameLimitInput.max) ? null : selectedLimit;
-  if (sharedView) sharedView.gameLimit = gameLimit;
+  const limit = selectedLimit >= Number(gameLimitInput.max) ? null : selectedLimit;
+  gameLimit = limit;
+  syncSharedLimitSettings();
+  void renderDatasets();
+});
+
+hoursLimitInput.addEventListener("change", () => {
+  const selectedLimit = Number(hoursLimitInput.value);
+  if (!Number.isSafeInteger(selectedLimit) || selectedLimit < 1) {
+    hoursLimitInput.value = String(hoursLimit ?? hoursLimitInput.max);
+    return;
+  }
+  hoursLimit = selectedLimit >= Number(hoursLimitInput.max) ? null : selectedLimit;
+  syncSharedLimitSettings();
+  void renderDatasets();
+});
+
+function syncSharedLimitSettings() {
+  if (sharedView) {
+    sharedView.gameLimit = gameLimit;
+    sharedView.hoursLimit = hoursLimit;
+    sharedView.displayLimitMode = displayLimitMode;
+  }
+}
+
+displayLimitModeInput.addEventListener("change", () => {
+  displayLimitMode = displayLimitModeInput.value === "hours" ? "hours" : "games";
+  if (sharedView) sharedView.displayLimitMode = displayLimitMode;
   void renderDatasets();
 });
 
@@ -827,15 +858,41 @@ async function renderDatasets() {
   const enabledDatasets = datasets.filter((dataset) => dataset.enabled !== false);
   const maxGameCount = datasets.reduce((max, dataset) => Math.max(max, dataset.games.length), 0);
   if (gameLimit !== null && maxGameCount > 0 && gameLimit > maxGameCount) gameLimit = maxGameCount;
-  if (sharedView) sharedView.gameLimit = gameLimit;
-  const sliderMax = Math.max(1, maxGameCount);
+  const maxDatasetHours = datasets.reduce((max, dataset) => Math.max(
+    max,
+    dataset.games.reduce((total, game) => total + game.hours, 0),
+  ), 0);
+  const hoursSliderMax = Math.max(1, Math.min(Number.MAX_SAFE_INTEGER, Math.ceil(maxDatasetHours)));
+  if (hoursLimit !== null && hoursLimit > hoursSliderMax) hoursLimit = hoursSliderMax;
+  if (sharedView) {
+    sharedView.gameLimit = gameLimit;
+    sharedView.hoursLimit = hoursLimit;
+    sharedView.displayLimitMode = displayLimitMode;
+  }
+  const sliderMax = displayLimitMode === "hours" ? hoursSliderMax : Math.max(1, maxGameCount);
+  const selectedLimit = displayLimitMode === "hours" ? hoursLimit : gameLimit;
+  displayLimitModeInput.value = displayLimitMode;
+  gameLimitInput.hidden = displayLimitMode === "hours";
+  hoursLimitInput.hidden = displayLimitMode !== "hours";
   gameLimitInput.max = String(sliderMax);
-  gameLimitInput.value = String(gameLimit ?? sliderMax);
-  gameLimitValue.style.width = `calc(${String(sliderMax).length * 2}ch + 1.5em)`;
-  gameLimitValue.textContent = `${gameLimit ?? maxGameCount} / ${maxGameCount}`;
+  gameLimitInput.value = String(selectedLimit ?? sliderMax);
+  hoursLimitInput.max = String(hoursSliderMax);
+  hoursLimitInput.value = String(hoursLimit ?? hoursSliderMax);
+  gameLimitInput.setAttribute("aria-label", "Games per display");
+  gameLimitValue.style.width = displayLimitMode === "hours"
+    ? "auto"
+    : `calc(${String(sliderMax).length * 2}ch + 1.5em)`;
+  gameLimitValue.textContent = displayLimitMode === "hours"
+    ? "h cap"
+    : `${selectedLimit ?? maxGameCount} / ${maxGameCount}`;
+  gameLimitHint.textContent = displayLimitMode === "hours"
+    ? "Sort each file by playtime; the final game is clipped to fit the shared hours cap."
+    : "Set a shared cap on the most-played titles in each file.";
 
   const displayDatasets = datasets.map((dataset) => {
-    const games = selectTopGames(dataset.games, gameLimit ?? Infinity);
+    const games = displayLimitMode === "hours"
+      ? selectFirstHours(dataset.games, hoursLimit ?? Infinity)
+      : selectTopGames(dataset.games, gameLimit ?? Infinity);
     return {
       ...dataset,
       games,
@@ -1206,8 +1263,12 @@ async function getActiveDatasets() {
   return sharedView ? sharedView.datasets : store.list();
 }
 
+function getLimitSettings() {
+  return { displayLimitMode, gameLimit, hoursLimit };
+}
+
 function enterSharedView(snapshot, { fromUrl = false } = {}) {
-  const previousGameLimit = sharedView ? sharedView.previousGameLimit : gameLimit;
+  const previousLimitSettings = sharedView ? sharedView.previousLimitSettings : getLimitSettings();
   if (!fromUrl && getShareTokenFromHash(window.location.hash)) {
     window.history.replaceState(null, "", removeShareTokenFromUrl(window.location.href));
   }
@@ -1221,17 +1282,21 @@ function enterSharedView(snapshot, { fromUrl = false } = {}) {
       saveToBrowser: false,
     })),
     gameLimit: snapshot.gameLimit,
-    previousGameLimit,
+    displayLimitMode: snapshot.displayLimitMode,
+    hoursLimit: snapshot.hoursLimit,
+    previousLimitSettings,
     fromUrl,
   };
   gameLimit = snapshot.gameLimit;
+  displayLimitMode = snapshot.displayLimitMode;
+  hoursLimit = snapshot.hoursLimit;
 }
 
 async function exitSharedView() {
   if (!sharedView) return;
   const previousView = sharedView;
   sharedView = null;
-  gameLimit = previousView.previousGameLimit;
+  ({ gameLimit, displayLimitMode, hoursLimit } = previousView.previousLimitSettings);
   if (previousView.fromUrl) {
     window.history.replaceState(null, "", removeShareTokenFromUrl(window.location.href));
   }
@@ -1282,7 +1347,7 @@ async function generateShareOutput() {
       return;
     }
 
-    const token = await encodeShareToken({ version: 1, gameLimit, datasets: selected });
+    const token = await encodeShareToken({ version: 1, gameLimit, displayLimitMode, hoursLimit, datasets: selected });
     const output = createShareOutput(token, window.location.href);
     shareOutputValue.value = output.value;
     shareOutputHeading.textContent = output.kind === "url" ? "Share link" : "Share string";
@@ -1536,8 +1601,13 @@ function renderGameTable(tbody, dataset) {
     swatch.setAttribute("aria-hidden", "true");
     const label = document.createElement("span");
     label.textContent = game.title;
+    const tooltipParts = [];
+    if (Number.isFinite(game.originalHours)) {
+      tooltipParts.push(`Included as ${formatHours(game.hours)} of ${formatHours(game.originalHours)} recorded hours to fit the first-hours limit.`);
+    }
     const sourceTooltip = sourceTooltipText(game.sourceHours);
-    if (sourceTooltip) label.title = sourceTooltip;
+    if (sourceTooltip) tooltipParts.push(sourceTooltip);
+    if (tooltipParts.length > 0) label.title = tooltipParts.join(" ");
     name.append(swatch, label);
     nameCell.append(name);
 
