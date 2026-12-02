@@ -18,6 +18,30 @@ test("Jakobs chart colors stay in its wood, silver, and brass palette", () => {
   }
 });
 
+test("manufacturer themes use their own chart palettes", () => {
+  const originalDocument = globalThis.document;
+  const hadDocument = Object.hasOwn(globalThis, "document");
+  const palettes = {
+    dahl: ["#9eac5c", "#687445", "#bba46b", "#48583a", "#839075", "#a1a074", "#59664c", "#c2b78a"],
+    maliwan: ["#55d8ed", "#8e91ff", "#f28b62", "#b4edf2", "#6caddc", "#f3bb72", "#9e7ad9", "#d0f7f5"],
+    tediore: ["#d7c6a9", "#f29a58", "#a8b1ad", "#e9dfcc", "#c57743", "#84918e", "#c6b99f", "#f0b879"],
+    torgue: ["#f0c62f", "#d64c32", "#c9c4b5", "#98a65a", "#ed8c32", "#f2df9b", "#899092", "#bd4036"],
+    vladof: ["#d84b4b", "#c7c9c5", "#8e9ba3", "#f07a63", "#657986", "#e0d8c9", "#a72f36", "#adb8b9"],
+  };
+
+  try {
+    for (const [theme, colors] of Object.entries(palettes)) {
+      globalThis.document = { documentElement: { dataset: { theme } } };
+      const color = colorForTitle("Manufacturer palette check");
+      assert.ok(colors.includes(color), `${theme} should use its manufacturer palette`);
+      assert.equal(colorForTitle("Manufacturer palette check"), color);
+    }
+  } finally {
+    if (hadDocument) globalThis.document = originalDocument;
+    else delete globalThis.document;
+  }
+});
+
 test("bubble layouts use the same hours-to-radius scale across datasets", () => {
   const maxHours = 16;
   const largest = createBubbleLayout({

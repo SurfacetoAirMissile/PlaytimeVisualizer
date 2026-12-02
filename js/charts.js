@@ -1,7 +1,12 @@
 const SVG_NS = "http://www.w3.org/2000/svg";
 const BLACK_WHITE_CHART_PALETTE = ["#f5f5f5", "#c9c9c9", "#a4a4a4", "#e2e2e2", "#b5b5b5", "#8f8f8f", "#d4d4d4", "#ededed"];
-const HYPERION_CHART_PALETTE = ["#e5bf32", "#eee3bd", "#b8962f", "#d8cfae", "#f06b4d", "#8d7a3d", "#b9b19a", "#d74a4a"];
+const HYPERION_CHART_PALETTE = ["#d1ad4a", "#e4d7a8", "#a9872f", "#b8aa78", "#bd654b", "#8b7b4b", "#a7a08a", "#b94642"];
 const JAKOBS_CHART_PALETTE = ["#c88b42", "#d4d0c5", "#ad7048", "#b4b1a8", "#e0ad55", "#906343", "#9b7955", "#e4d7ba"];
+const DAHL_CHART_PALETTE = ["#9eac5c", "#687445", "#bba46b", "#48583a", "#839075", "#a1a074", "#59664c", "#c2b78a"];
+const MALIWAN_CHART_PALETTE = ["#55d8ed", "#8e91ff", "#f28b62", "#b4edf2", "#6caddc", "#f3bb72", "#9e7ad9", "#d0f7f5"];
+const TEDIORE_CHART_PALETTE = ["#d7c6a9", "#f29a58", "#a8b1ad", "#e9dfcc", "#c57743", "#84918e", "#c6b99f", "#f0b879"];
+const TORGUE_CHART_PALETTE = ["#f0c62f", "#d64c32", "#c9c4b5", "#98a65a", "#ed8c32", "#f2df9b", "#899092", "#bd4036"];
+const VLADOF_CHART_PALETTE = ["#d84b4b", "#c7c9c5", "#8e9ba3", "#f07a63", "#657986", "#e0d8c9", "#a72f36", "#adb8b9"];
 
 export function colorForTitle(title) {
   const normalized = title
@@ -19,6 +24,11 @@ export function colorForTitle(title) {
   const theme = globalThis.document?.documentElement?.dataset?.theme;
   if (theme === "hyperion") return HYPERION_CHART_PALETTE[(hash >>> 0) % HYPERION_CHART_PALETTE.length];
   if (theme === "jakobs") return JAKOBS_CHART_PALETTE[(hash >>> 0) % JAKOBS_CHART_PALETTE.length];
+  if (theme === "dahl") return DAHL_CHART_PALETTE[(hash >>> 0) % DAHL_CHART_PALETTE.length];
+  if (theme === "maliwan") return MALIWAN_CHART_PALETTE[(hash >>> 0) % MALIWAN_CHART_PALETTE.length];
+  if (theme === "tediore") return TEDIORE_CHART_PALETTE[(hash >>> 0) % TEDIORE_CHART_PALETTE.length];
+  if (theme === "torgue") return TORGUE_CHART_PALETTE[(hash >>> 0) % TORGUE_CHART_PALETTE.length];
+  if (theme === "vladof") return VLADOF_CHART_PALETTE[(hash >>> 0) % VLADOF_CHART_PALETTE.length];
   if (theme === "black-white") return BLACK_WHITE_CHART_PALETTE[(hash >>> 0) % BLACK_WHITE_CHART_PALETTE.length];
   return `hsl(${(hash >>> 0) % 360} 61% 68%)`;
 }

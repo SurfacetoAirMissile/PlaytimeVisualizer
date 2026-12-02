@@ -34,6 +34,7 @@ import {
 // Keep the OCR implementation available for future work, but don't expose it in this UI yet.
 const OCR_IMPORT_ENABLED = false;
 const COMBINED_COMPARISON_KEY = "combined";
+const AVAILABLE_THEMES = new Set(["default", "black-white", "hyperion", "jakobs", "dahl", "maliwan", "tediore", "torgue", "vladof"]);
 const store = createBrowserDatasetStore();
 const fileInput = document.querySelector("#file-input");
 const dropzone = document.querySelector("#dropzone");
@@ -122,7 +123,7 @@ function initializeTheme() {
   let savedTheme = "default";
   try {
     const preference = window.localStorage.getItem("playtime-visualizer-theme");
-    if (preference === "black-white" || preference === "hyperion" || preference === "jakobs") savedTheme = preference;
+    if (AVAILABLE_THEMES.has(preference)) savedTheme = preference;
   } catch {
     // Theme selection still works for this page when browser storage is unavailable.
   }
@@ -130,7 +131,7 @@ function initializeTheme() {
 }
 
 function applyTheme(theme, { persist = false } = {}) {
-  const selectedTheme = theme === "black-white" || theme === "hyperion" || theme === "jakobs" ? theme : "default";
+  const selectedTheme = AVAILABLE_THEMES.has(theme) ? theme : "default";
   document.documentElement.dataset.theme = selectedTheme;
   themeSelect.value = selectedTheme;
   if (!persist) return;
@@ -426,6 +427,26 @@ datasetsContainer.addEventListener("change", async (event) => {
   if (!card) return;
   const current = (await getActiveDatasets()).find((dataset) => dataset.id === card.dataset.datasetId);
   if (!current) return;
+
+  if (event.target.matches('[data-field="enabled"]')) {
+    const enabled = event.target.checked;
+    event.target.disabled = true;
+    try {
+      if (sharedView) {
+        if (current.saveToBrowser) await store.update(current.id, { enabled });
+        current.enabled = enabled;
+      } else {
+        await store.update(current.id, { enabled });
+      }
+      clearFeedback();
+      await renderDatasets();
+    } catch (error) {
+      event.target.checked = current.enabled !== false;
+      event.target.disabled = false;
+      showFeedback(error.message || "Could not update this dataset’s display setting.", "error");
+    }
+    return;
+  }
 
   if (event.target.matches('[data-field="save-to-browser"]')) {
     const saveToBrowser = event.target.checked;
@@ -803,6 +824,7 @@ function discardReviewItem(id) {
 
 async function renderDatasets() {
   const datasets = await getActiveDatasets();
+  const enabledDatasets = datasets.filter((dataset) => dataset.enabled !== false);
   const maxGameCount = datasets.reduce((max, dataset) => Math.max(max, dataset.games.length), 0);
   if (gameLimit !== null && maxGameCount > 0 && gameLimit > maxGameCount) gameLimit = maxGameCount;
   if (sharedView) sharedView.gameLimit = gameLimit;
@@ -820,12 +842,13 @@ async function renderDatasets() {
       csvTotal: games.reduce((sum, game) => sum + game.hours, 0),
     };
   });
-  renderDatasetComparison(datasets);
-  const maxCsvTotal = displayDatasets.reduce((max, dataset) => Math.max(max, dataset.csvTotal), 0);
-  const maxBubbleHours = displayDatasets.reduce((max, dataset) => dataset.games.reduce(
+  const enabledDisplayDatasets = displayDatasets.filter((dataset) => dataset.enabled !== false);
+  renderDatasetComparison(enabledDatasets);
+  const maxCsvTotal = enabledDisplayDatasets.reduce((max, dataset) => Math.max(max, dataset.csvTotal), 0);
+  const maxBubbleHours = enabledDisplayDatasets.reduce((max, dataset) => dataset.games.reduce(
     (datasetMax, game) => Math.max(datasetMax, game.hours), max,
   ), 0);
-  const bubbleLayouts = displayDatasets.map((dataset) => createBubbleLayout(dataset, maxBubbleHours));
+  const bubbleLayouts = enabledDisplayDatasets.map((dataset) => createBubbleLayout(dataset, maxBubbleHours));
   const maxBubbleExtent = bubbleLayouts.reduce((max, layout) => Math.max(max, layout.extent), 0);
   const displays = document.createDocumentFragment();
   const chartDisplays = {
@@ -836,8 +859,11 @@ async function renderDatasets() {
   const breakdowns = document.createDocumentFragment();
 
   datasets.forEach((dataset, index) => {
-    const displayDataset = displayDatasets[index];
-    displays.append(renderDisplaySettings(dataset, displayDataset, index));
+    displays.append(renderDisplaySettings(dataset, displayDatasets[index], index));
+  });
+
+  enabledDatasets.forEach((dataset, index) => {
+    const displayDataset = enabledDisplayDatasets[index];
     chartDisplays.bar.append(renderChartDisplay(displayDataset, "bar", renderBarChart, { maxTotalHours: maxCsvTotal }));
     chartDisplays.pie.append(renderChartDisplay(displayDataset, "pie", renderPieChart));
     chartDisplays.bubble.append(renderChartDisplay(displayDataset, "bubble", renderBubbleChart, {
@@ -846,6 +872,11 @@ async function renderDatasets() {
     }));
     breakdowns.append(renderGameBreakdown(displayDataset, dataset.games.length));
   });
+
+  if (enabledDatasets.length === 0 && datasets.length > 0) {
+    Object.values(chartDisplays).forEach((fragment) => fragment.append(createNoEnabledDatasetsMessage()));
+    breakdowns.append(createNoEnabledDatasetsMessage());
+  }
 
   displayList.replaceChildren(displays);
   Object.entries(chartDisplays).forEach(([kind, fragment]) => chartDisplayLists[kind].replaceChildren(fragment));
@@ -871,20 +902,24 @@ function renderDatasetComparison(datasets) {
   const sharedGames = collectSharedGameCoverage(comparisonDatasets);
   const totalDatasetCount = datasets.length;
   currentComparisonDatasets = comparisonDatasets;
-  currentComparisonOptions = [
-    { key: COMBINED_COMPARISON_KEY, type: "combined", title: "Combined playtime" },
-    ...sharedGames.map((game) => ({
-      key: `game:${comparisonGameKey(game.title)}`,
-      type: "game",
-      title: game.title,
-      game,
-    })),
-  ];
+  currentComparisonOptions = totalDatasetCount === 0
+    ? []
+    : [
+      { key: COMBINED_COMPARISON_KEY, type: "combined", title: "Combined playtime" },
+      ...sharedGames.map((game) => ({
+        key: `game:${comparisonGameKey(game.title)}`,
+        type: "game",
+        title: game.title,
+        game,
+      })),
+    ];
   sharedGameCount.textContent = sharedGames.length.toLocaleString();
   const filterSummary = selectedSourceKeys === null
     ? ""
     : ` Source filter: ${selectedSourceKeys.size.toLocaleString()} selected.`;
-  sharedGameStatus.textContent = `Only titles present in 2 or more of ${totalDatasetCount.toLocaleString()} datasets are listed. The games-per-display limit does not apply.${filterSummary}`;
+  sharedGameStatus.textContent = totalDatasetCount === 0
+    ? "Turn on at least two datasets to compare shared titles."
+    : `Only titles present in 2 or more of ${totalDatasetCount.toLocaleString()} enabled datasets are listed. The games-per-display limit does not apply.${filterSummary}`;
   gameOverlapCount.textContent = `${sharedGames.length.toLocaleString()} ${sharedGames.length === 1 ? "title" : "titles"}`;
 
   renderGamePicker(currentComparisonOptions, comparisonDatasets);
@@ -1290,6 +1325,7 @@ function setShareFeedback(message, kind = "") {
 function renderDisplaySettings(dataset, displayDataset, index) {
   const card = document.createElement("article");
   card.className = "display-setting-card";
+  if (dataset.enabled === false) card.classList.add("is-disabled");
   card.dataset.datasetId = dataset.id;
 
   const header = document.createElement("div");
@@ -1348,7 +1384,26 @@ function renderDisplaySettings(dataset, displayDataset, index) {
   removeButton.dataset.action = "remove";
   removeButton.setAttribute("aria-label", `Remove ${dataset.displayName}`);
   removeButton.textContent = "Remove";
-  header.append(identity, removeButton);
+
+  const headerActions = document.createElement("div");
+  headerActions.className = "display-header-actions";
+  const enabledLabel = document.createElement("label");
+  enabledLabel.className = "dataset-toggle";
+  const enabledInput = document.createElement("input");
+  enabledInput.type = "checkbox";
+  enabledInput.role = "switch";
+  enabledInput.checked = dataset.enabled !== false;
+  enabledInput.dataset.field = "enabled";
+  enabledInput.setAttribute("aria-label", `Show ${dataset.displayName} in reports`);
+  const toggleTrack = document.createElement("span");
+  toggleTrack.className = "dataset-toggle-track";
+  toggleTrack.setAttribute("aria-hidden", "true");
+  const toggleState = document.createElement("span");
+  toggleState.className = "dataset-toggle-state";
+  toggleState.textContent = enabledInput.checked ? "On" : "Off";
+  enabledLabel.append(enabledInput, toggleTrack, toggleState);
+  headerActions.append(enabledLabel, removeButton);
+  header.append(identity, headerActions);
 
   const metrics = document.createElement("div");
   metrics.className = "display-metrics";
@@ -1359,6 +1414,13 @@ function renderDisplaySettings(dataset, displayDataset, index) {
   );
   card.append(header, metrics);
   return card;
+}
+
+function createNoEnabledDatasetsMessage() {
+  const message = document.createElement("p");
+  message.className = "no-enabled-datasets";
+  message.textContent = "Turn on a dataset above to show reports.";
+  return message;
 }
 
 function renderMetric(labelText, valueText, unitText) {
