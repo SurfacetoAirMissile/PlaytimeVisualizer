@@ -299,7 +299,9 @@ h1, h2, h3, p { margin-top: 0; }
 .review-table td { padding: 6px 8px; border-top: 1px solid var(--line-soft); }
 .review-table tr:hover td { background: var(--accent-wash); }
 .review-table .review-hours-column { width: 150px; }
+.review-table .review-source-column { width: 180px; }
 .review-table .review-remove-column { width: 48px; }
+.review-source-value { max-width: 220px; overflow: hidden; color: var(--text-faint); font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
 .review-input { width: 100%; min-width: 0; min-height: 32px; padding: 5px 8px; color: var(--text); border: 1px solid transparent; border-radius: 3px; background: var(--control-bg); font-size: 11px; }
 .review-input:focus { border-color: var(--accent-border); outline: 0; }
 .review-input-hours { text-align: right; }
@@ -399,6 +401,8 @@ h1, h2, h3, p { margin-top: 0; }
 .chart-tooltip-label { grid-column: 2; color: var(--text-faint); font: 8px/1.2 var(--mono); letter-spacing: .07em; }
 .chart-tooltip-stat strong { grid-column: 2; color: var(--text); font: 500 12px/1.2 var(--mono); font-variant-numeric: tabular-nums; }
 .chart-tooltip-swatch { width: 7px; height: 7px; grid-column: 1; grid-row: 1 / span 2; border-radius: 2px; box-shadow: 0 0 8px currentColor; }
+.chart-tooltip-source { grid-column: 1 / -1; }
+.chart-tooltip-source strong { overflow-wrap: anywhere; }
 
 .shared-game-comparison { min-width: 0; padding: 18px; border: 1px solid var(--line); border-radius: 9px; background: linear-gradient(145deg, var(--panel-top), var(--panel-bottom)); box-shadow: 0 12px 30px rgba(0, 0, 0, .18); }
 .shared-game-comparison > .report-group-heading { margin-bottom: 15px; }
@@ -416,7 +420,8 @@ h1, h2, h3, p { margin-top: 0; }
 .selected-game-chart-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 20px; margin-bottom: 10px; }
 .selected-game-chart-header h4 { margin: 0; color: var(--text-soft); font: 600 11px/1.35 var(--display); }
 .selected-game-chart-header p { margin: 4px 0 0; color: var(--text-faint); font-size: 9px; line-height: 1.4; }
-.game-picker { position: relative; z-index: 20; width: min(390px, 58%); flex: 0 1 390px; }
+.comparison-controls { width: min(560px, 68%); display: flex; align-items: flex-start; gap: 8px; flex: 0 1 560px; }
+.game-picker { position: relative; z-index: 20; width: min(390px, 58%); min-width: 0; flex: 1 1 300px; }
 .game-picker-trigger { width: 100%; min-height: 45px; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 11px; color: var(--text); border: 1px solid var(--line-strong); border-radius: 6px; background: linear-gradient(145deg, var(--panel-top), var(--control-bg)); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .035); text-align: left; cursor: pointer; transition: border-color .14s, box-shadow .14s, background .14s; }
 .game-picker-trigger:hover, .game-picker-trigger[aria-expanded="true"] { border-color: var(--accent-border); box-shadow: 0 0 0 2px var(--accent-wash), 0 7px 18px rgba(0, 0, 0, .18); }
 .game-picker-trigger:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -435,6 +440,20 @@ h1, h2, h3, p { margin-top: 0; }
 .game-picker-option-copy strong { overflow: hidden; color: var(--text); font-size: 10px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .game-picker-option-copy small { color: var(--text-faint); font: 8px/1.2 var(--mono); }
 .game-picker-option-marker { min-width: 14px; color: var(--accent); font: 12px/1 var(--mono); text-align: center; }
+.source-filter { position: relative; z-index: 21; width: 170px; flex: 0 0 170px; }
+.source-filter-trigger { width: 100%; min-height: 45px; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 9px; color: var(--text); border: 1px solid var(--line-strong); border-radius: 6px; background: linear-gradient(145deg, var(--panel-top), var(--control-bg)); text-align: left; cursor: pointer; }
+.source-filter-trigger:hover, .source-filter-trigger[aria-expanded="true"] { border-color: var(--accent-border); box-shadow: 0 0 0 2px var(--accent-wash); }
+.source-filter-trigger:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.source-filter-current { min-width: 0; display: grid; gap: 4px; }
+.source-filter-current small { color: var(--text-faint); font: 7px/1 var(--mono); letter-spacing: .08em; }
+.source-filter-current strong { overflow: hidden; color: var(--text); font: 600 9px/1.2 var(--display); text-overflow: ellipsis; white-space: nowrap; }
+.source-filter-list { position: absolute; top: calc(100% + 6px); right: 0; width: min(260px, calc(100vw - 32px)); max-height: min(350px, 55vh); padding: 6px; overflow-y: auto; border: 1px solid var(--line-strong); border-radius: 7px; background: var(--surface); box-shadow: 0 16px 38px rgba(0, 0, 0, .48), 0 0 18px var(--accent-wash); scrollbar-color: var(--scrollbar) transparent; scrollbar-width: thin; }
+.source-filter-option { min-width: 0; display: flex; align-items: center; gap: 8px; padding: 8px 9px; color: var(--text-soft); border: 1px solid transparent; border-radius: 4px; font-size: 9px; cursor: pointer; }
+.source-filter-option:hover { border-color: var(--line-soft); background: var(--accent-wash); }
+.source-filter-option input { width: 13px; height: 13px; flex: 0 0 auto; margin: 0; accent-color: var(--accent); }
+.source-filter-option span { min-width: 0; overflow-wrap: anywhere; }
+.source-filter-select-all { margin-bottom: 4px; padding-bottom: 9px; border-bottom: 1px solid var(--line-soft); border-radius: 0; color: var(--text); font-weight: 600; }
+.source-filter-options { display: grid; gap: 1px; }
 .selected-game-chart-content { display: grid; grid-template-columns: minmax(130px, 190px) minmax(0, 1fr); align-items: center; gap: 16px; min-height: 170px; padding-top: 9px; border-top: 1px solid var(--line-soft); }
 .selected-game-pie { min-width: 0; display: flex; align-items: center; justify-content: center; }
 .selected-game-pie .comparison-pie-chart { width: 100%; max-width: 190px; }
@@ -861,6 +880,7 @@ h1, h2, h3, p { margin-top: 0; }
   .review-card-header { align-items: stretch; flex-direction: column; gap: 12px; }
   .review-name-wrap { min-width: 0; }
   .review-table .review-hours-column { width: 95px; }
+  .review-table .review-source-column { width: 115px; }
   .review-table .review-remove-column { width: 36px; }
   .review-table td { padding: 5px 4px; }
   .review-input { padding: 5px 6px; font-size: 10px; }
@@ -878,7 +898,10 @@ h1, h2, h3, p { margin-top: 0; }
   .shared-game-comparison { padding: 14px 12px; }
   .selected-game-chart-card { padding: 12px 10px; }
   .selected-game-chart-header { align-items: stretch; flex-direction: column; gap: 10px; }
+  .comparison-controls { width: 100%; align-items: stretch; flex-direction: column; }
   .game-picker { width: 100%; flex-basis: auto; }
+  .source-filter { width: 100%; flex-basis: auto; }
+  .source-filter-list { right: 0; left: 0; width: auto; }
   .selected-game-chart-content { grid-template-columns: minmax(100px, 145px) minmax(0, 1fr); gap: 10px; }
   .selected-game-pie .comparison-pie-chart { max-width: 145px; }
   .display-setting-card { padding: 16px 15px 0; }

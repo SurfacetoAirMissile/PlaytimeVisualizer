@@ -7,6 +7,8 @@ const MAX_DATASETS = 100;
 const MAX_GAMES_PER_DATASET = 25_000;
 const MAX_TOTAL_GAMES = 100_000;
 const MAX_TITLE_LENGTH = 2_000;
+const MAX_SOURCE_LENGTH = 2_000;
+const MAX_SOURCES_PER_GAME = 500;
 const MAX_DISPLAY_NAME_LENGTH = 200;
 
 /** Compress a selected dataset snapshot into a portable, URL-safe share token. */
@@ -114,11 +116,12 @@ function normalizeSnapshot(snapshot) {
       if (!title || title.length > MAX_TITLE_LENGTH || !Number.isFinite(hours) || hours < 0) {
         throw new Error(`Dataset ${datasetIndex + 1}, game ${gameIndex + 1} has invalid title or hours.`);
       }
+      const sourceHours = normalizeSourceHours(game.sourceHours, hours, datasetIndex, gameIndex);
       totalHours += hours;
       if (!Number.isFinite(totalHours)) {
         throw new Error(`Dataset ${datasetIndex + 1} has a playtime total that is too large.`);
       }
-      return { title, hours };
+      return { title, hours, ...(sourceHours ? { sourceHours } : {}) };
     });
     if (totalHours <= 0) {
       throw new Error(`Dataset ${datasetIndex + 1} must have some recorded playtime.`);
@@ -132,6 +135,35 @@ function normalizeSnapshot(snapshot) {
   }
 
   return { version: 1, gameLimit, datasets };
+}
+
+function normalizeSourceHours(sourceHours, expectedHours, datasetIndex, gameIndex) {
+  if (sourceHours === undefined) return null;
+  if (!Array.isArray(sourceHours) || sourceHours.length === 0 || sourceHours.length > MAX_SOURCES_PER_GAME) {
+    throw new Error(`Dataset ${datasetIndex + 1}, game ${gameIndex + 1} has invalid source tags.`);
+  }
+
+  const normalized = [];
+  let total = 0;
+  sourceHours.forEach((item) => {
+    const source = typeof item?.source === "string" ? item.source.trim() : "";
+    const hours = item?.hours;
+    if (source.length > MAX_SOURCE_LENGTH || !Number.isFinite(hours) || hours < 0) {
+      throw new Error(`Dataset ${datasetIndex + 1}, game ${gameIndex + 1} has invalid source tags.`);
+    }
+    total += hours;
+    if (!Number.isFinite(total)) {
+      throw new Error(`Dataset ${datasetIndex + 1}, game ${gameIndex + 1} has source totals that are too large.`);
+    }
+    const key = source.toLocaleLowerCase();
+    const existing = normalized.find((entry) => entry.source.toLocaleLowerCase() === key);
+    if (existing) existing.hours += hours;
+    else normalized.push({ source, hours });
+  });
+  if (Math.abs(total - expectedHours) > Math.max(1, expectedHours) * 1e-8) {
+    throw new Error(`Dataset ${datasetIndex + 1}, game ${gameIndex + 1} has source totals that do not match its playtime.`);
+  }
+  return normalized;
 }
 
 async function transformBytes(bytes, Transformer, maxOutputBytes = Infinity) {

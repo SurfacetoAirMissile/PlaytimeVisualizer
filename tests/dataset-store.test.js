@@ -25,12 +25,17 @@ test("the in-memory repository supports list, add, update, and remove", async ()
 
 test("the in-memory repository returns copies rather than exposing stored records", async () => {
   const store = createMemoryDatasetStore();
-  await store.add({ id: "dataset-2", games: [{ title: "Game", hours: 3 }] });
+  await store.add({
+    id: "dataset-2",
+    games: [{ title: "Game", hours: 3, sourceHours: [{ source: "Steam", hours: 3 }] }],
+  });
 
   const listed = await store.list();
   listed[0].games[0].hours = 99;
+  listed[0].games[0].sourceHours[0].hours = 99;
   const result = await store.list();
   assert.equal(result[0].games[0].hours, 3);
+  assert.equal(result[0].games[0].sourceHours[0].hours, 3);
 });
 
 test("the browser repository persists only datasets the user opts in", async () => {

@@ -38,6 +38,25 @@ test("accepts headerless two-column CSVs", () => {
   ]);
 });
 
+test("parses an optional third source column and preserves source totals across duplicate titles", () => {
+  const result = parsePlaytimeCsv('Game,Hours,Source\nStardew Valley,2,Steam\nstardew valley,3,"Friend, shared"\nUnlabeled,1,');
+  assert.deepEqual(result.games, [
+    {
+      title: "Stardew Valley",
+      hours: 5,
+      sourceHours: [
+        { source: "Steam", hours: 2 },
+        { source: "Friend, shared", hours: 3 },
+      ],
+    },
+    { title: "Unlabeled", hours: 1, sourceHours: [{ source: "", hours: 1 }] },
+  ]);
+  assert.equal(result.csvTotal, 6);
+  assert.deepEqual(parsePlaytimeCsv("One;2;Manual\nTwo;3;Steam").games[1].sourceHours, [
+    { source: "Steam", hours: 3 },
+  ]);
+});
+
 test("reports invalid headers, row values, and unclosed quotes", () => {
   assert.throws(() => parsePlaytimeCsv("Only one column\nNo data"), /game\/title column/);
   assert.throws(() => parsePlaytimeCsv("Game,Hours\nOne,-2"), /row 2.*non-negative/);

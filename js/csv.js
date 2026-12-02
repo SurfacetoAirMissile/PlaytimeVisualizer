@@ -105,6 +105,18 @@ function isHoursValue(value) {
   return cleaned !== "" && Number.isFinite(Number(cleaned)) && Number(cleaned) >= 0;
 }
 
+function normalizedSource(value) {
+  return String(value ?? "").trim();
+}
+
+function addSourceHours(sourceHours, source, hours) {
+  const label = normalizedSource(source);
+  const key = label.toLocaleLowerCase();
+  const existing = sourceHours.find((item) => item.source.toLocaleLowerCase() === key);
+  if (existing) existing.hours += hours;
+  else sourceHours.push({ source: label, hours });
+}
+
 /** Parse a playtime CSV into normalized game rows, combining duplicate titles. */
 export function parsePlaytimeCsv(sourceText) {
   if (typeof sourceText !== "string") {
@@ -122,18 +134,22 @@ export function parsePlaytimeCsv(sourceText) {
   let hoursIndex = headers.findIndex((header) => HOURS_HEADERS.has(header));
   let dataRows;
   let firstDataRowNumber;
+  let hasSourceColumn;
 
   if (titleIndex >= 0 && hoursIndex >= 0) {
+    hasSourceColumn = rows[0].length >= 3;
     dataRows = rows.slice(1);
     firstDataRowNumber = 2;
   } else if (rows[0].length >= 2 && isHoursValue(rows[0][1])) {
     titleIndex = 0;
     hoursIndex = 1;
+    hasSourceColumn = rows[0].length >= 3;
     dataRows = rows;
     firstDataRowNumber = 1;
   } else if (rows[0].length >= 2) {
     titleIndex = 0;
     hoursIndex = 1;
+    hasSourceColumn = rows[0].length >= 3;
     dataRows = rows.slice(1);
     firstDataRowNumber = 2;
   } else {
@@ -156,11 +172,17 @@ export function parsePlaytimeCsv(sourceText) {
     const existing = gamesByTitle.get(key);
     if (existing) {
       existing.hours += hours;
+      if (hasSourceColumn) addSourceHours(existing.sourceHours, row[2], hours);
       if (!Number.isFinite(existing.hours)) {
         throw new Error("The total playtime in the CSV is too large to calculate safely.");
       }
     } else {
-      gamesByTitle.set(key, { title, hours });
+      const game = { title, hours };
+      if (hasSourceColumn) {
+        game.sourceHours = [];
+        addSourceHours(game.sourceHours, row[2], hours);
+      }
+      gamesByTitle.set(key, game);
     }
   }
 

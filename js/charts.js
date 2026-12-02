@@ -104,13 +104,16 @@ export function renderDatasetTotalPieChart(container, datasets) {
   const segments = datasets
     .map((dataset) => {
       const hours = dataset.games.reduce((sum, game) => sum + game.hours, 0);
-      return {
+      const segment = {
         title: dataset.displayName,
         hours,
         color: colorForTitle(dataset.id || dataset.displayName),
         shareDescription: "of combined playtime across all datasets",
         shareLabel: "TOTAL SHARE",
       };
+      const sourceHours = aggregateSourceHours(dataset.games);
+      if (sourceHours) segment.sourceHours = sourceHours;
+      return segment;
     });
   renderDatasetPie(container, segments, "Combined playtime split by dataset across all titles");
 }
@@ -120,6 +123,9 @@ export function renderGamePlaytimePieChart(container, game, datasets) {
     title: dataset.displayName,
     hours: game.datasetHours[index] ?? 0,
     color: colorForTitle(dataset.id || dataset.displayName),
+    ...(game.datasetSourceHours?.[index]
+      ? { sourceHours: game.datasetSourceHours[index] }
+      : {}),
     shareDescription: `of recorded playtime for ${game.title}`,
     shareLabel: "GAME SHARE",
   }));
@@ -438,13 +444,18 @@ let activeDataPoint;
 function makeInteractivePoint(element, game, share) {
   const color = game.color ?? colorForTitle(game.title);
   const shareDescription = game.shareDescription ?? "of listed playtime";
-  const details = `${game.title}: ${formatHours(game.hours)} hours, ${formatPercent(share)} ${shareDescription}`;
+  const sources = Array.isArray(game.sourceHours)
+    ? [...new Set(game.sourceHours.map((item) => String(item?.source ?? "").trim() || "No source"))]
+    : [];
+  const sourceDescription = sources.length > 0 ? `, source: ${sources.join(", ")}` : "";
+  const details = `${game.title}: ${formatHours(game.hours)} hours, ${formatPercent(share)} ${shareDescription}${sourceDescription}`;
   element.classList.add("chart-data-point");
   element.dataset.gameTitle = game.title;
   element.dataset.gameHours = String(game.hours);
   element.dataset.gameShare = String(share);
   element.dataset.gameColor = color;
   element.dataset.gameShareLabel = game.shareLabel ?? "SHARE";
+  if (sources.length > 0) element.dataset.gameSources = JSON.stringify(sources);
   element.setAttribute("role", "img");
   element.setAttribute("tabindex", "-1");
   element.setAttribute("aria-label", details);
@@ -513,13 +524,17 @@ function getChartTooltip() {
   stats.className = "chart-tooltip-stats";
   const hours = createTooltipStat("PLAYTIME");
   const share = createTooltipStat("SHARE");
-  stats.append(hours.row, share.row);
+  const source = createTooltipStat("SOURCE");
+  source.row.classList.add("chart-tooltip-source");
+  stats.append(hours.row, share.row, source.row);
   chartTooltip.append(eyebrow, title, stats);
   chartTooltip._title = title;
   chartTooltip._swatch = hours.swatch;
   chartTooltip._hours = hours.value;
   chartTooltip._share = share.value;
   chartTooltip._shareLabel = share.row.querySelector(".chart-tooltip-label");
+  chartTooltip._source = source.value;
+  chartTooltip._sourceRow = source.row;
   document.body.append(chartTooltip);
   return chartTooltip;
 }
@@ -553,6 +568,14 @@ function showChartTooltip(point, tooltip, x, y) {
   tooltip._share.textContent = formatPercent(Number(point.dataset.gameShare));
   tooltip._shareLabel.textContent = point.dataset.gameShareLabel || "SHARE";
   tooltip._swatch.style.backgroundColor = point.dataset.gameColor;
+  let sources = [];
+  try {
+    sources = JSON.parse(point.dataset.gameSources || "[]");
+  } catch {
+    sources = [];
+  }
+  tooltip._source.textContent = sources.join(", ");
+  tooltip._sourceRow.hidden = sources.length === 0;
   tooltip.hidden = false;
   tooltip.setAttribute("aria-hidden", "false");
   positionChartTooltip(tooltip, x, y);
@@ -578,4 +601,22 @@ function hideChartTooltip() {
   if (!chartTooltip) return;
   chartTooltip.hidden = true;
   chartTooltip.setAttribute("aria-hidden", "true");
+}
+
+function aggregateSourceHours(games) {
+  if (!games.some((game) => Array.isArray(game.sourceHours))) return null;
+  const sourceHours = [];
+  games.forEach((game) => {
+    const contributions = Array.isArray(game.sourceHours)
+      ? game.sourceHours
+      : [{ source: "", hours: game.hours }];
+    contributions.forEach((item) => {
+      const source = String(item?.source ?? "").trim();
+      const key = source.toLocaleLowerCase();
+      const existing = sourceHours.find((candidate) => candidate.source.toLocaleLowerCase() === key);
+      if (existing) existing.hours += Number(item.hours);
+      else sourceHours.push({ source, hours: Number(item.hours) });
+    });
+  });
+  return sourceHours;
 }

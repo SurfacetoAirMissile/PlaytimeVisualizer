@@ -13,7 +13,11 @@ import {
   removeShareTokenFromUrl,
 } from "./share.js";
 import { selectTopGames } from "./game-filter.js";
-import { collectSharedGameCoverage } from "./compare.js";
+import {
+  collectAvailableSources,
+  collectSharedGameCoverage,
+  filterDatasetsBySources,
+} from "./compare.js";
 import { extractOcrGameRows, validateReviewRows } from "./review.js";
 import {
   formatHours,
@@ -81,6 +85,12 @@ const gamePickerTrigger = document.querySelector("#game-picker-trigger");
 const gamePickerValue = document.querySelector("#game-picker-value");
 const gamePickerMeta = document.querySelector("#game-picker-meta");
 const gamePickerListbox = document.querySelector("#game-picker-listbox");
+const sourceFilter = document.querySelector("#source-filter");
+const sourceFilterTrigger = document.querySelector("#source-filter-trigger");
+const sourceFilterValue = document.querySelector("#source-filter-value");
+const sourceFilterList = document.querySelector("#source-filter-list");
+const sourceFilterSelectAll = document.querySelector("#source-filter-select-all");
+const sourceFilterOptions = document.querySelector("#source-filter-options");
 const selectedGamePie = document.querySelector("#selected-game-pie");
 const selectedGameLegend = document.querySelector("#selected-game-legend");
 let gameLimit = null;
@@ -89,6 +99,8 @@ let ocrWorkerPromise = null;
 let sharedView = null;
 let currentComparisonDatasets = [];
 let currentComparisonOptions = [];
+let currentSourceOptions = [];
+let selectedSourceKeys = null;
 let selectedGameKey = COMBINED_COMPARISON_KEY;
 let activeGameOptionIndex = 0;
 
@@ -247,8 +259,44 @@ gamePickerListbox.addEventListener("pointerover", (event) => {
   if (option) setActiveGameOption(Number(option.dataset.optionIndex));
 });
 
+sourceFilterTrigger.addEventListener("click", () => {
+  setSourceFilterOpen(sourceFilterList.hidden);
+});
+
+sourceFilterList.addEventListener("change", (event) => {
+  const isSelectAll = event.target === sourceFilterSelectAll;
+  const changedSourceKey = event.target.dataset.sourceKey;
+  if (isSelectAll) {
+    selectedSourceKeys = sourceFilterSelectAll.checked
+      ? null
+      : new Set();
+  } else if (event.target.matches("[data-source-key]")) {
+    const checkedKeys = new Set(Array.from(
+      sourceFilterOptions.querySelectorAll("input[data-source-key]:checked"),
+      (checkbox) => checkbox.dataset.sourceKey,
+    ));
+    selectedSourceKeys = checkedKeys.size === currentSourceOptions.length ? null : checkedKeys;
+  } else {
+    return;
+  }
+  void renderDatasets().then(() => {
+    const focusTarget = isSelectAll
+      ? sourceFilterSelectAll
+      : Array.from(sourceFilterOptions.querySelectorAll("input[data-source-key]"))
+        .find((checkbox) => checkbox.dataset.sourceKey === changedSourceKey);
+    focusTarget?.focus();
+  });
+});
+
+sourceFilterList.addEventListener("keydown", (event) => {
+  if (event.key !== "Escape") return;
+  setSourceFilterOpen(false);
+  sourceFilterTrigger.focus();
+});
+
 document.addEventListener("pointerdown", (event) => {
   if (!gamePicker.contains(event.target)) setGamePickerOpen(false);
+  if (!sourceFilter.contains(event.target)) setSourceFilterOpen(false);
 });
 
 openShareDialogButton.addEventListener("click", () => {
@@ -497,7 +545,11 @@ function createReviewItem(file, { games, sourceType, rawText = "", previewUrl = 
       title: game.title,
       hours: String(game.hours),
       confidence: Number.isFinite(game.confidence) ? game.confidence : null,
+      ...(Array.isArray(game.sourceHours)
+        ? { sourceHours: game.sourceHours.map((item) => ({ ...item })) }
+        : {}),
     })),
+    hasSourceData: games.some((game) => Array.isArray(game.sourceHours)),
     rawText,
     previewUrl,
   };
@@ -581,21 +633,25 @@ function renderReviewCard(item) {
   table.className = "review-table";
   const thead = document.createElement("thead");
   const headerRow = document.createElement("tr");
-  ["GAME TITLE", "PLAYTIME HOURS", ""].forEach((label, index) => {
+  const reviewHeaders = ["GAME TITLE", "PLAYTIME HOURS"];
+  if (item.hasSourceData) reviewHeaders.push("SOURCE");
+  reviewHeaders.push("");
+  reviewHeaders.forEach((label, index) => {
     const th = document.createElement("th");
     th.scope = "col";
     th.textContent = label;
     if (index === 1) th.className = "review-hours-column";
-    if (index === 2) th.className = "review-remove-column";
+    if (item.hasSourceData && index === 2) th.className = "review-source-column";
+    if (index === reviewHeaders.length - 1) th.className = "review-remove-column";
     headerRow.append(th);
   });
   thead.append(headerRow);
   const tbody = document.createElement("tbody");
-  item.games.forEach((game, index) => tbody.append(renderReviewRow(game, index)));
+  item.games.forEach((game, index) => tbody.append(renderReviewRow(game, index, item.hasSourceData)));
   if (item.games.length === 0) {
     const emptyRow = document.createElement("tr");
     const emptyCell = document.createElement("td");
-    emptyCell.colSpan = 3;
+    emptyCell.colSpan = reviewHeaders.length;
     emptyCell.textContent = "No game rows were detected. Add rows manually or use the OCR text below as a reference.";
     emptyRow.append(emptyCell);
     tbody.append(emptyRow);
@@ -624,7 +680,7 @@ function renderReviewCard(item) {
   return card;
 }
 
-function renderReviewRow(game, index) {
+function renderReviewRow(game, index, hasSourceData = false) {
   const row = document.createElement("tr");
   row.dataset.rowIndex = String(index);
   row.dataset.confidence = Number.isFinite(game.confidence) ? String(game.confidence) : "";
@@ -656,12 +712,25 @@ function renderReviewRow(game, index) {
   hoursInput.setAttribute("aria-label", `Playtime hours, row ${index + 1}`);
   hoursCell.append(hoursInput);
 
+  let sourceCell;
+  if (hasSourceData) {
+    sourceCell = document.createElement("td");
+    const sources = Array.isArray(game.sourceHours)
+      ? [...new Set(game.sourceHours.map((item) => String(item.source ?? "").trim() || "No source"))]
+      : ["No source"];
+    sourceCell.textContent = sources.join(", ");
+    sourceCell.title = sourceCell.textContent;
+    sourceCell.className = "review-source-value";
+  }
+
   const removeCell = document.createElement("td");
   const removeButton = createReviewButton("×", "remove-row", "review-remove-row");
   removeButton.dataset.rowIndex = String(index);
   removeButton.setAttribute("aria-label", `Remove row ${index + 1}`);
   removeCell.append(removeButton);
-  row.append(titleCell, hoursCell, removeCell);
+  row.append(titleCell, hoursCell);
+  if (sourceCell) row.append(sourceCell);
+  row.append(removeCell);
   return row;
 }
 
@@ -703,10 +772,14 @@ function captureReviewCard(card, item) {
   item.displayName = card.querySelector('[data-review-field="display-name"]').value;
   item.games = Array.from(card.querySelectorAll(".review-table tbody tr[data-row-index]"), (row) => {
     const confidence = Number(row.dataset.confidence);
+    const original = item.games[Number(row.dataset.rowIndex)];
     return {
       title: row.querySelector('[data-review-field="title"]').value,
       hours: row.querySelector('[data-review-field="hours"]').value,
       confidence: Number.isFinite(confidence) && row.dataset.confidence !== "" ? confidence : null,
+      ...(Array.isArray(original?.sourceHours)
+        ? { sourceHours: original.sourceHours.map((sourceHour) => ({ ...sourceHour })) }
+        : {}),
     };
   });
 }
@@ -785,9 +858,19 @@ async function renderDatasets() {
 }
 
 function renderDatasetComparison(datasets) {
-  const sharedGames = collectSharedGameCoverage(datasets);
+  currentSourceOptions = collectAvailableSources(datasets);
+  if (currentSourceOptions.length === 0) {
+    selectedSourceKeys = null;
+  } else if (selectedSourceKeys !== null) {
+    const availableKeys = new Set(currentSourceOptions.map((source) => source.key));
+    selectedSourceKeys = new Set(Array.from(selectedSourceKeys).filter((key) => availableKeys.has(key)));
+  }
+  renderSourceFilter();
+
+  const comparisonDatasets = filterDatasetsBySources(datasets, selectedSourceKeys);
+  const sharedGames = collectSharedGameCoverage(comparisonDatasets);
   const totalDatasetCount = datasets.length;
-  currentComparisonDatasets = datasets;
+  currentComparisonDatasets = comparisonDatasets;
   currentComparisonOptions = [
     { key: COMBINED_COMPARISON_KEY, type: "combined", title: "Combined playtime" },
     ...sharedGames.map((game) => ({
@@ -798,11 +881,50 @@ function renderDatasetComparison(datasets) {
     })),
   ];
   sharedGameCount.textContent = sharedGames.length.toLocaleString();
-  sharedGameStatus.textContent = `Only titles present in 2 or more of ${totalDatasetCount.toLocaleString()} datasets are listed. The games-per-display limit does not apply.`;
+  const filterSummary = selectedSourceKeys === null
+    ? ""
+    : ` Source filter: ${selectedSourceKeys.size.toLocaleString()} selected.`;
+  sharedGameStatus.textContent = `Only titles present in 2 or more of ${totalDatasetCount.toLocaleString()} datasets are listed. The games-per-display limit does not apply.${filterSummary}`;
   gameOverlapCount.textContent = `${sharedGames.length.toLocaleString()} ${sharedGames.length === 1 ? "title" : "titles"}`;
 
-  renderGamePicker(currentComparisonOptions, datasets);
-  renderGameOverlapTable(gameOverlapList, sharedGames, datasets);
+  renderGamePicker(currentComparisonOptions, comparisonDatasets);
+  renderGameOverlapTable(gameOverlapList, sharedGames, comparisonDatasets);
+}
+
+function renderSourceFilter() {
+  const isOpen = !sourceFilterList.hidden;
+  sourceFilter.hidden = currentSourceOptions.length === 0;
+  sourceFilterOptions.replaceChildren();
+  if (currentSourceOptions.length === 0) {
+    setSourceFilterOpen(false);
+    return;
+  }
+
+  const allSelected = selectedSourceKeys === null || selectedSourceKeys.size === currentSourceOptions.length;
+  currentSourceOptions.forEach((source) => {
+    const label = document.createElement("label");
+    label.className = "source-filter-option";
+    const checkbox = document.createElement("input");
+    checkbox.type = "checkbox";
+    checkbox.dataset.sourceKey = source.key;
+    checkbox.checked = selectedSourceKeys === null || selectedSourceKeys.has(source.key);
+    const text = document.createElement("span");
+    text.textContent = source.label;
+    label.append(checkbox, text);
+    sourceFilterOptions.append(label);
+  });
+  sourceFilterSelectAll.checked = allSelected;
+  sourceFilterSelectAll.indeterminate = !allSelected && (selectedSourceKeys?.size ?? 0) > 0;
+  sourceFilterValue.textContent = allSelected
+    ? "All sources"
+    : `${selectedSourceKeys.size} of ${currentSourceOptions.length} selected`;
+  setSourceFilterOpen(isOpen);
+}
+
+function setSourceFilterOpen(open) {
+  const isOpen = open && currentSourceOptions.length > 0;
+  sourceFilterList.hidden = !isOpen;
+  sourceFilterTrigger.setAttribute("aria-expanded", String(isOpen));
 }
 
 function renderGamePicker(options, datasets) {
@@ -1027,6 +1149,10 @@ function renderGameOverlapTable(container, games, datasets) {
     swatch.setAttribute("aria-hidden", "true");
     const title = document.createElement("span");
     title.textContent = game.title;
+    const sources = [...new Set((game.datasetSourceHours ?? [])
+      .flatMap((sourceHours) => Array.isArray(sourceHours) ? sourceHours : [])
+      .map((item) => String(item.source ?? "").trim() || "No source"))];
+    if (sources.length > 0) title.title = `Sources: ${sources.join(", ")}`;
     name.append(swatch, title);
     nameCell.append(name);
 
@@ -1348,6 +1474,8 @@ function renderGameTable(tbody, dataset) {
     swatch.setAttribute("aria-hidden", "true");
     const label = document.createElement("span");
     label.textContent = game.title;
+    const sourceTooltip = sourceTooltipText(game.sourceHours);
+    if (sourceTooltip) label.title = sourceTooltip;
     name.append(swatch, label);
     nameCell.append(name);
 
@@ -1365,6 +1493,12 @@ function numericCell(text) {
   cell.className = "numeric";
   cell.textContent = text;
   return cell;
+}
+
+function sourceTooltipText(sourceHours) {
+  if (!Array.isArray(sourceHours)) return "";
+  const sources = [...new Set(sourceHours.map((item) => String(item?.source ?? "").trim() || "No source"))];
+  return sources.length > 0 ? `Sources: ${sources.join(", ")}` : "";
 }
 
 function showFeedback(message, kind, errors = []) {

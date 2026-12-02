@@ -201,6 +201,11 @@ export function createMemoryDatasetStore() {
 function cloneDataset(dataset) {
   return {
     ...dataset,
-    games: dataset.games.map((game) => ({ ...game })),
+    games: dataset.games.map((game) => ({
+      ...game,
+      ...(Array.isArray(game.sourceHours)
+        ? { sourceHours: game.sourceHours.map((sourceHour) => ({ ...sourceHour })) }
+        : {}),
+    })),
   };
 }

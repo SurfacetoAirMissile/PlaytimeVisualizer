@@ -91,7 +91,7 @@
             <div id="steam-feedback" class="steam-feedback" role="status" aria-live="polite" hidden></div>
           </section>
           <div class="upload-footer">
-            <p class="format-hint"><span class="file-chip">CSV</span> Game title + playtime hours · multiple files supported</p>
+            <p class="format-hint"><span class="file-chip">CSV</span> Game title + playtime hours · optional source in column 3 · multiple files supported</p>
             <p class="privacy-note"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 7V5a4 4 0 0 1 8 0v2m-9 0h10v7H3V7Z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><circle cx="8" cy="10" r="1" fill="currentColor"/></svg><span id="privacy-note-text">Datasets stay in this tab unless you choose “Save to browser” for them.</span></p>
           </div>
           <div id="upload-feedback" class="upload-feedback" role="status" aria-live="polite" hidden></div>
@@ -153,18 +153,39 @@
                   <h4 id="selected-game-chart-heading">Playtime breakdown</h4>
                   <p>Choose combined playtime or a shared title to compare each dataset.</p>
                 </div>
-                <div id="game-picker" class="game-picker">
-                  <button id="game-picker-trigger" class="game-picker-trigger" type="button" role="combobox"
-                    aria-label="Choose combined or game playtime comparison" aria-haspopup="listbox"
-                    aria-expanded="false" aria-controls="game-picker-listbox">
-                    <span class="game-picker-current">
-                      <strong id="game-picker-value">Choose a game</strong>
-                      <small id="game-picker-meta">Select a title</small>
-                    </span>
-                    <span class="game-picker-chevron" aria-hidden="true">⌄</span>
-                  </button>
-                  <div id="game-picker-listbox" class="game-picker-listbox" role="listbox"
-                    aria-label="Combined playtime and shared games ordered by dataset coverage and total playtime" hidden></div>
+                <div class="comparison-controls">
+                  <div id="game-picker" class="game-picker">
+                    <button id="game-picker-trigger" class="game-picker-trigger" type="button" role="combobox"
+                      aria-label="Choose combined or game playtime comparison" aria-haspopup="listbox"
+                      aria-expanded="false" aria-controls="game-picker-listbox">
+                      <span class="game-picker-current">
+                        <strong id="game-picker-value">Choose a game</strong>
+                        <small id="game-picker-meta">Select a title</small>
+                      </span>
+                      <span class="game-picker-chevron" aria-hidden="true">⌄</span>
+                    </button>
+                    <div id="game-picker-listbox" class="game-picker-listbox" role="listbox"
+                      aria-label="Combined playtime and shared games ordered by dataset coverage and total playtime" hidden></div>
+                  </div>
+                  <div id="source-filter" class="source-filter" hidden>
+                    <button id="source-filter-trigger" class="source-filter-trigger" type="button"
+                      aria-label="Filter playtime comparison by data source" aria-expanded="false"
+                      aria-controls="source-filter-list">
+                      <span class="source-filter-current">
+                        <small>DATA SOURCE</small>
+                        <strong id="source-filter-value">All sources</strong>
+                      </span>
+                      <span class="game-picker-chevron" aria-hidden="true">⌄</span>
+                    </button>
+                    <div id="source-filter-list" class="source-filter-list" hidden>
+                      <label class="source-filter-option source-filter-select-all">
+                        <input id="source-filter-select-all" type="checkbox" checked>
+                        <span>Select all sources</span>
+                      </label>
+                      <div id="source-filter-options" class="source-filter-options" role="group"
+                        aria-label="Available data sources"></div>
+                    </div>
+                  </div>
                 </div>
               </div>
               <div class="selected-game-chart-content">

@@ -1,6 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { collectGameCoverage, collectSharedGameCoverage } from "../js/compare.js";
+import {
+  collectAvailableSources,
+  collectGameCoverage,
+  collectSharedGameCoverage,
+  filterDatasetsBySources,
+} from "../js/compare.js";
 
 test("collects all titles and orders them by dataset coverage", () => {
   const games = collectGameCoverage([
@@ -88,4 +93,51 @@ test("returns an empty list for invalid or empty input", () => {
   assert.deepEqual(collectGameCoverage(null), []);
   assert.deepEqual(collectGameCoverage([]), []);
   assert.deepEqual(collectGameCoverage([{ games: [] }]), []);
+});
+
+test("filters merged title totals by each source tag", () => {
+  const datasets = [
+    {
+      games: [
+        { title: "Shared", hours: 5, sourceHours: [{ source: "Steam", hours: 2 }, { source: "Manual", hours: 3 }] },
+        { title: "Manual only", hours: 4, sourceHours: [{ source: "Manual", hours: 4 }] },
+      ],
+    },
+    {
+      games: [
+        { title: "Shared", hours: 6, sourceHours: [{ source: "Steam", hours: 6 }] },
+        { title: "Manual only", hours: 7, sourceHours: [{ source: "Manual", hours: 7 }] },
+      ],
+    },
+  ];
+  const sources = collectAvailableSources(datasets);
+  assert.deepEqual(sources.map((source) => source.label), ["Manual", "Steam"]);
+
+  const manual = filterDatasetsBySources(datasets, new Set([sources[0].key]));
+  assert.deepEqual(manual.map((dataset) => dataset.games.map((game) => [game.title, game.hours])), [
+    [["Shared", 3], ["Manual only", 4]],
+    [["Manual only", 7]],
+  ]);
+  assert.deepEqual(collectSharedGameCoverage(manual).map((game) => game.title), ["Manual only"]);
+  assert.deepEqual(collectSharedGameCoverage(manual)[0].datasetSourceHours, [
+    [{ source: "Manual", hours: 4 }],
+    [{ source: "Manual", hours: 7 }],
+  ]);
+  assert.deepEqual(datasets[0].games[0].sourceHours, [
+    { source: "Steam", hours: 2 },
+    { source: "Manual", hours: 3 },
+  ]);
+});
+
+test("offers an untagged source when source-aware and legacy rows are mixed", () => {
+  const sources = collectAvailableSources([
+    { games: [{ title: "Tagged", hours: 2, sourceHours: [{ source: "Import", hours: 2 }] }] },
+    { games: [{ title: "Legacy", hours: 3 }] },
+  ]);
+  assert.deepEqual(sources.map((source) => source.label), ["No source", "Import"]);
+  const noSource = filterDatasetsBySources([
+    { games: [{ title: "Tagged", hours: 2, sourceHours: [{ source: "Import", hours: 2 }] }] },
+    { games: [{ title: "Legacy", hours: 3 }] },
+  ], new Set([sources[0].key]));
+  assert.deepEqual(noSource.map((dataset) => dataset.games.map((game) => game.title)), [[], ["Legacy"]]);
 });

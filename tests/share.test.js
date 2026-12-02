@@ -43,6 +43,26 @@ test("share tokens round-trip selected dataset rows and the games-per-display se
   assert.equal(token.includes("private-filename.csv"), false);
 });
 
+test("share tokens preserve optional per-source playtime", async () => {
+  const token = await encodeShareToken({
+    version: 1,
+    gameLimit: null,
+    datasets: [{
+      displayName: "Tagged library",
+      games: [{
+        title: "A Game",
+        hours: 5,
+        sourceHours: [{ source: "Steam", hours: 2 }, { source: "Friend", hours: 3 }],
+      }],
+    }],
+  });
+  const decoded = await decodeShareToken(token);
+  assert.deepEqual(decoded.datasets[0].games[0].sourceHours, [
+    { source: "Steam", hours: 2 },
+    { source: "Friend", hours: 3 },
+  ]);
+});
+
 test("share links stay in the URL fragment and switch to a pasteable string over the limit", () => {
   const url = "https://example.test/playtime/?theme=dark#old-route";
   const linkOutput = createShareOutput("PS1.abc_123", url, 200);

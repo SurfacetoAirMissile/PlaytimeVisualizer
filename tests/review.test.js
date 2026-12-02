@@ -38,6 +38,19 @@ test("validates edits, skips blank rows, and combines duplicate titles", () => {
   });
 });
 
+test("keeps source-tagged hour contributions when review rows are edited or combined", () => {
+  const result = validateReviewRows([
+    { title: "A Game", hours: "6", sourceHours: [{ source: "Steam", hours: 2 }, { source: "Friend", hours: 2 }] },
+    { title: "a game", hours: "3", sourceHours: [{ source: "Steam", hours: 3 }] },
+  ]);
+  assert.deepEqual(result.games, [{
+    title: "A Game",
+    hours: 9,
+    sourceHours: [{ source: "Steam", hours: 6 }, { source: "Friend", hours: 3 }],
+  }]);
+  assert.equal(result.csvTotal, 9);
+});
+
 test("reports invalid or empty reviewed rows", () => {
   assert.throws(() => validateReviewRows([]), /at least one game/);
   assert.throws(() => validateReviewRows([{ title: "Game", hours: "" }]), /needs playtime/);

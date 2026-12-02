@@ -1,3 +1,1 @@
 add the remaining borderlands 2 colour themes
-support for a third column in csv data, not required but tags source of data.
-    - if the source data is available, show it when hovered over and allow filtering with a dropdown of checkboxes next to the playtime comparison

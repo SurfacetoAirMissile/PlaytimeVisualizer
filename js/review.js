@@ -60,6 +60,28 @@ function parseDurationLine(text, confidence, allowBareNumbers) {
   return { title, hours, confidence };
 }
 
+function normalizedSourceHours(sourceHours, totalHours) {
+  if (!Array.isArray(sourceHours) || sourceHours.length === 0) return null;
+  const valid = sourceHours.map((item) => ({
+    source: String(item?.source ?? "").trim(),
+    hours: Number(item?.hours),
+  }));
+  if (valid.some((item) => !Number.isFinite(item.hours) || item.hours < 0)) return null;
+  const sourceTotal = valid.reduce((sum, item) => sum + item.hours, 0);
+  if (!Number.isFinite(sourceTotal)) return null;
+  if (sourceTotal === 0) return valid.map((item, index) => ({ ...item, hours: index === 0 ? totalHours : 0 }));
+  return valid.map((item) => ({ ...item, hours: item.hours / sourceTotal * totalHours }));
+}
+
+function addSourceHours(target, sourceHours) {
+  sourceHours.forEach((item) => {
+    const key = item.source.toLocaleLowerCase();
+    const existing = target.find((candidate) => candidate.source.toLocaleLowerCase() === key);
+    if (existing) existing.hours += item.hours;
+    else target.push({ ...item });
+  });
+}
+
 /** Convert OCR line output into likely title/playtime rows for human review. */
 export function extractOcrGameRows(ocrLines) {
   const lines = (Array.isArray(ocrLines) ? ocrLines : String(ocrLines ?? "").split(/\r?\n/))
@@ -98,13 +120,22 @@ export function validateReviewRows(rows) {
 
     const key = title.toLocaleLowerCase();
     const existing = gamesByTitle.get(key);
+    const sourceHours = normalizedSourceHours(row?.sourceHours, hours);
     if (existing) {
+      if (existing.sourceHours || sourceHours) {
+        existing.sourceHours ??= [{ source: "", hours: existing.hours }];
+        addSourceHours(existing.sourceHours, sourceHours ?? [{ source: "", hours }]);
+      }
       existing.hours += hours;
       if (!Number.isFinite(existing.hours)) {
         throw new Error("The total playtime is too large to calculate safely.");
       }
     } else {
-      gamesByTitle.set(key, { title, hours });
+      gamesByTitle.set(key, {
+        title,
+        hours,
+        ...(sourceHours ? { sourceHours } : {}),
+      });
     }
   });
 
