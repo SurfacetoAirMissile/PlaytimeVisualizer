@@ -25,6 +25,8 @@ from PIL import Image, ImageDraw, ImageFont
 DEFAULT_RENDER_SCALE = 4
 RENDER_SCALE = DEFAULT_RENDER_SCALE
 GRAY = (184, 184, 184)
+HOUR_DISTRIBUTION_RATIO_BASELINE = 0.1
+EXPONENTIAL_SCALE_STRENGTH = 2
 
 
 @dataclass(frozen=True)
@@ -191,7 +193,7 @@ def format_number(value: float) -> str:
     return f"{value:,.2f}".rstrip("0").rstrip(".")
 
 
-def playtime_similarity_score(games: list[Game]) -> float:
+def hour_distribution_ratio(games: list[Game]) -> float:
     """Return normalized HHI: 0 is an even split and 1 is all playtime in one title."""
     positive_hours = [game.hours for game in games if game.hours > 0]
     title_count = len(positive_hours)
@@ -203,6 +205,25 @@ def playtime_similarity_score(games: list[Game]) -> float:
     even_split_concentration = 1 / title_count
     normalized_concentration = (concentration - even_split_concentration) / (1 - even_split_concentration)
     return min(1.0, max(0.0, normalized_concentration))
+
+
+def hour_distribution_ratio_scale_position(ratio: float) -> float:
+    """Map the hour distribution ratio to a 0–100 exponential scale with 0.1 at its midpoint."""
+    bounded_ratio = min(1.0, max(0.0, ratio))
+
+    def exponential_progress(value: float) -> float:
+        return math.expm1(EXPONENTIAL_SCALE_STRENGTH * value) / math.expm1(EXPONENTIAL_SCALE_STRENGTH)
+
+    if bounded_ratio <= HOUR_DISTRIBUTION_RATIO_BASELINE:
+        return 50 * exponential_progress(bounded_ratio / HOUR_DISTRIBUTION_RATIO_BASELINE)
+    return 50 + 50 * exponential_progress(
+        (bounded_ratio - HOUR_DISTRIBUTION_RATIO_BASELINE) / (1 - HOUR_DISTRIBUTION_RATIO_BASELINE)
+    )
+
+
+def format_hour_distribution_ratio_position(ratio: float) -> str:
+    """Format the 0–100 scale position as a whole number."""
+    return str(math.floor(hour_distribution_ratio_scale_position(ratio) + 0.5))
 
 
 def load_font(size: int) -> ImageFont.ImageFont:
@@ -346,10 +367,11 @@ def draw_source_name(
     width: int,
     y: int = 18,
     theme: Theme = LIGHT_THEME,
-    similarity_score: float | None = None,
+    hour_distribution_ratio: float | None = None,
 ) -> None:
-    if similarity_score is not None:
-        source_name = f"{source_name} — Playtime similarity: {similarity_score:.3f}"
+    if hour_distribution_ratio is not None:
+        position = format_hour_distribution_ratio_position(hour_distribution_ratio)
+        source_name = f"{source_name} — Hour distribution ratio: {position}/100"
     font = load_font(23)
     for size in (23, 20, 18, 16, 14, 12, 10):
         font = load_font(size)
@@ -444,7 +466,13 @@ def render_bar_chart(
     image = Image.new("RGB", (width * resolution_scale, height * resolution_scale), theme.background)
     draw = ScaledDraw(image, resolution_scale)
     if source_name:
-        draw_source_name(draw, source_name, width, theme=theme, similarity_score=playtime_similarity_score(games))
+        draw_source_name(
+            draw,
+            source_name,
+            width,
+            theme=theme,
+            hour_distribution_ratio=hour_distribution_ratio(games),
+        )
     draw_title(draw, "Playtime by title", width, 54, load_font(34), theme)
     y = 120
     for entries, _denominator, heading in groups:
@@ -705,7 +733,13 @@ def render_bubble_chart(
     image = Image.new("RGB", (width * resolution_scale, height * resolution_scale), theme.background)
     draw = ScaledDraw(image, resolution_scale)
     if source_name:
-        draw_source_name(draw, source_name, width, theme=theme, similarity_score=playtime_similarity_score(games))
+        draw_source_name(
+            draw,
+            source_name,
+            width,
+            theme=theme,
+            hour_distribution_ratio=hour_distribution_ratio(games),
+        )
     draw_title(draw, "Playtime bubbles — circle area represents hours", width, 54, load_font(32), theme)
     draw.text((legend_x, 105), "Colour key (small bubbles use their numbers)", font=load_font(19), fill=theme.text)
     frame_radius = cluster_radius * bubble_scale + 4
@@ -834,7 +868,13 @@ def render_pie_chart(
     image = Image.new("RGB", (width * resolution_scale, image_height * resolution_scale), theme.background)
     draw = ScaledDraw(image, resolution_scale)
     if source_name:
-        draw_source_name(draw, source_name, width, theme=theme, similarity_score=playtime_similarity_score(games))
+        draw_source_name(
+            draw,
+            source_name,
+            width,
+            theme=theme,
+            hour_distribution_ratio=hour_distribution_ratio(games),
+        )
     draw_title(draw, "Playtime share", width, 54, load_font(34), theme)
     heading_font = load_font(22)
     centers = [430] if len(groups) == 1 else [230, 630]
@@ -853,10 +893,10 @@ def render_chart(games: list[Game], total_hours: float | None, theme: Theme = LI
 
 def markdown_report(games: list[Game], total_hours: float | None) -> str:
     csv_total = sum(game.hours for game in games)
-    similarity_score = playtime_similarity_score(games)
+    ratio = hour_distribution_ratio(games)
     lines = [
-        f"Playtime similarity score: **{similarity_score:.3f}** "
-        "(0 = evenly spread across titles; 1 = all listed playtime in one title).",
+        f"Hour distribution ratio position (exponential 0–100 scale): **{format_hour_distribution_ratio_position(ratio)}** "
+        f"(raw normalized ratio: {ratio:.3f}; ratio 0.1 maps to 50).",
         "",
     ]
     if total_hours is None:

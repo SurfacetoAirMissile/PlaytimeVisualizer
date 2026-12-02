@@ -1,20 +1,195 @@
-import { parsePlaytimeCsv, calculateSimilarityScore } from "./csv.js";
-import { createMemoryDatasetStore } from "./dataset-store.js";
-import { formatHours, formatPercent, renderBarChart, renderBubbleChart, renderPieChart, colorForTitle } from "./charts.js";
+import {
+  parsePlaytimeCsv,
+  calculateHourDistributionRatio,
+  hourDistributionRatioScalePosition,
+} from "./csv.js";
+import { steamCsvFileName, steamGamesToCsv } from "./steam.js";
+import { createBrowserDatasetStore } from "./dataset-store.js";
+import { selectTopGames } from "./game-filter.js";
+import { extractOcrGameRows, validateReviewRows } from "./review.js";
+import {
+  formatHours,
+  formatPercent,
+  renderBarChart,
+  renderBubbleChart,
+  renderPieChart,
+  colorForTitle,
+  createBubbleLayout,
+} from "./charts.js";
 
-const store = createMemoryDatasetStore();
+// Keep the OCR implementation available for future work, but don't expose it in this UI yet.
+const OCR_IMPORT_ENABLED = false;
+const store = createBrowserDatasetStore();
 const fileInput = document.querySelector("#file-input");
 const dropzone = document.querySelector("#dropzone");
 const feedback = document.querySelector("#upload-feedback");
+const privacyNote = document.querySelector("#privacy-note-text");
+const steamForm = document.querySelector("#steam-import-form");
+const steamImportSection = document.querySelector("#steam-import");
+const steamProfileInput = document.querySelector("#steam-profile");
+const steamImportButton = document.querySelector("#steam-import-button");
+const steamFeedback = document.querySelector("#steam-feedback");
+const importReview = document.querySelector("#import-review");
+const reviewQueue = document.querySelector("#review-queue");
+const reviewCount = document.querySelector("#review-count");
+const reviewSummary = document.querySelector("#review-summary");
 const datasetsSection = document.querySelector("#datasets-section");
 const datasetsContainer = document.querySelector("#datasets");
 const datasetCount = document.querySelector("#dataset-count");
+const gameLimitInput = document.querySelector("#game-limit");
+const gameLimitValue = document.querySelector("#game-limit-value");
 const emptyState = document.querySelector("#empty-state");
-const template = document.querySelector("#dataset-template");
+const displayList = document.querySelector("#display-list");
+const chartDisplayLists = {
+  bar: document.querySelector("#bar-displays"),
+  pie: document.querySelector("#pie-displays"),
+  bubble: document.querySelector("#bubble-displays"),
+};
+const gameBreakdowns = document.querySelector("#game-breakdowns");
+let gameLimit = null;
+let pendingImports = [];
+let ocrWorkerPromise = null;
+
+configureSteamImport();
+if (!store.persistent) {
+  privacyNote.textContent = "This browser can’t save data; imported rows last only until this page is reloaded or closed.";
+}
+void renderDatasets().catch((error) => {
+  showFeedback(error.message || "Could not load saved datasets from this browser.", "error");
+});
 
 fileInput.addEventListener("change", async () => {
   await addFiles(fileInput.files);
   fileInput.value = "";
+});
+
+reviewQueue.addEventListener("input", (event) => {
+  const card = event.target.closest("[data-review-id]");
+  if (!card) return;
+  const item = pendingImports.find((candidate) => candidate.id === card.dataset.reviewId);
+  if (item) captureReviewCard(card, item);
+});
+
+reviewQueue.addEventListener("click", async (event) => {
+  const actionButton = event.target.closest("[data-review-action]");
+  if (!actionButton) return;
+  const card = actionButton.closest("[data-review-id]");
+  const item = pendingImports.find((candidate) => candidate.id === card?.dataset.reviewId);
+  if (!card || !item) return;
+
+  const action = actionButton.dataset.reviewAction;
+  if (action === "add-row") {
+    captureReviewCard(card, item);
+    item.games.push({ title: "", hours: "", confidence: null });
+    renderReviewQueue();
+    const updatedCard = Array.from(reviewQueue.querySelectorAll("[data-review-id]"))
+      .find((candidate) => candidate.dataset.reviewId === item.id);
+    updatedCard?.querySelector(".review-table tbody tr:last-child .review-input-title")?.focus();
+    return;
+  }
+
+  if (action === "remove-row") {
+    captureReviewCard(card, item);
+    item.games.splice(Number(actionButton.dataset.rowIndex), 1);
+    renderReviewQueue();
+    return;
+  }
+
+  if (action === "discard") {
+    discardReviewItem(item.id);
+    renderReviewQueue();
+    return;
+  }
+
+  if (action === "import") {
+    captureReviewCard(card, item);
+    actionButton.disabled = true;
+    try {
+      const { games, csvTotal } = validateReviewRows(item.games);
+      const displayName = item.displayName.trim();
+      if (!displayName) throw new Error("Give this dataset a display name.");
+      await store.add({
+        id: makeId(),
+        sourceFileName: item.sourceFileName,
+        displayName,
+        games,
+        csvTotal,
+        saveToBrowser: false,
+      });
+      if (item.downloadOnImport) downloadCsv(steamGamesToCsv(games), item.sourceFileName);
+      discardReviewItem(item.id);
+      renderReviewQueue();
+      await renderDatasets();
+      showFeedback(`Imported ${games.length} games from ${item.sourceFileName}. Use “Save to browser” to keep it on this device.`, "success");
+    } catch (error) {
+      actionButton.disabled = false;
+      showReviewError(card, error.message || "Please check the reviewed rows.");
+    }
+  }
+});
+
+window.addEventListener("pagehide", () => {
+  pendingImports.forEach((item) => {
+    if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
+  });
+  if (ocrWorkerPromise) {
+    void ocrWorkerPromise.then((worker) => worker.terminate()).catch(() => {});
+  }
+});
+
+gameLimitInput.addEventListener("input", () => {
+  const selectedLimit = Number(gameLimitInput.value);
+  gameLimit = selectedLimit >= Number(gameLimitInput.max) ? null : selectedLimit;
+  void renderDatasets();
+});
+
+steamForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const profile = steamProfileInput.value.trim();
+  if (!profile || steamImportButton.disabled) return;
+
+  steamImportButton.disabled = true;
+  steamImportButton.textContent = "Fetching…";
+  steamForm.setAttribute("aria-busy", "true");
+  showSteamFeedback("Connecting to Steam and preparing your CSV…", "loading");
+
+  try {
+    let response;
+    try {
+      response = await fetch("/api/steam-games", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ profile }),
+      });
+    } catch {
+      throw new Error("Could not reach the Steam import server. Run this app with npm start and configure STEAM_API_KEY.");
+    }
+
+    let result;
+    try {
+      result = await response.json();
+    } catch {
+      throw new Error("The Steam import backend is unavailable. Run this app with npm start and configure STEAM_API_KEY.");
+    }
+    if (!response.ok) throw new Error(result.error || "Steam import failed. Please try again.");
+
+    const csv = steamGamesToCsv(result.games);
+    const { games } = parsePlaytimeCsv(csv);
+    const fileName = steamCsvFileName(result.steamId);
+    const displayName = `Steam ${result.steamId}`;
+    const reviewItem = createReviewItem({ name: fileName }, { games, sourceType: "steam" });
+    reviewItem.displayName = displayName;
+    reviewItem.downloadOnImport = true;
+    pendingImports.push(reviewItem);
+    renderReviewQueue();
+    showSteamFeedback(`Fetched ${games.length} games. Review them below; ${fileName} downloads after you import.`, "success");
+  } catch (error) {
+    showSteamFeedback(error.message || "Steam import failed. Please try again.", "error");
+  } finally {
+    steamImportButton.disabled = false;
+    steamImportButton.textContent = "Fetch & review";
+    steamForm.removeAttribute("aria-busy");
+  }
 });
 
 dropzone.addEventListener("dragover", (event) => {
@@ -48,6 +223,23 @@ datasetsContainer.addEventListener("change", async (event) => {
   const current = (await store.list()).find((dataset) => dataset.id === card.dataset.datasetId);
   if (!current) return;
 
+  if (event.target.matches('[data-field="save-to-browser"]')) {
+    const saveToBrowser = event.target.checked;
+    event.target.disabled = true;
+    try {
+      await store.setSaved(current.id, saveToBrowser);
+      await renderDatasets();
+      showFeedback(saveToBrowser
+        ? "This dataset is saved only in this browser on this device."
+        : "This dataset is not saved and will be lost if you reload or close this page.", "success");
+    } catch (error) {
+      event.target.checked = current.saveToBrowser === true;
+      event.target.disabled = false;
+      showFeedback(error.message || "Could not update this dataset’s browser storage setting.", "error");
+    }
+    return;
+  }
+
   if (event.target.matches('[data-field="display-name"]')) {
     const displayName = event.target.value.trim();
     if (!displayName) {
@@ -66,65 +258,527 @@ async function addFiles(fileList) {
   const files = Array.from(fileList ?? []);
   if (files.length === 0) return;
 
-  const addedNames = [];
+  const readyToReview = [];
   const errors = [];
   for (const file of files) {
     try {
-      const { games, csvTotal } = parsePlaytimeCsv(await file.text());
-      const displayName = file.name.replace(/\.[^.]+$/, "") || file.name || "Untitled dataset";
-      await store.add({
-        id: makeId(),
-        sourceFileName: file.name || "Uploaded CSV",
-        displayName,
-        games,
-        csvTotal,
-      });
-      addedNames.push(displayName);
+      if (isCsvFile(file)) {
+        const { games } = parsePlaytimeCsv(await file.text());
+        readyToReview.push(createReviewItem(file, { games, sourceType: "csv" }));
+      } else if (OCR_IMPORT_ENABLED && isSupportedImage(file)) {
+        showFeedback(`Reading ${file.name || "image"} with Tesseract.js…`, "loading");
+        const result = await recognizeImage(file);
+        const lines = result.data.lines?.map((line) => ({
+          text: line.text,
+          confidence: line.confidence,
+        })) ?? result.data.text;
+        const games = extractOcrGameRows(lines);
+        readyToReview.push(createReviewItem(file, {
+          games,
+          sourceType: "image",
+          rawText: result.data.text,
+          previewUrl: URL.createObjectURL(file),
+        }));
+      } else if (isSupportedImage(file)) {
+        errors.push(`${file.name || "Image"}: image OCR imports are currently disabled. Choose a .csv file instead.`);
+      } else {
+        errors.push(`${file.name || "Unnamed file"}: choose a .csv file.`);
+      }
     } catch (error) {
       errors.push(`${file.name || "Unnamed file"}: ${error.message}`);
     }
   }
 
-  await renderDatasets();
-  if (addedNames.length > 0 && errors.length === 0) {
-    showFeedback(`Added ${addedNames.length} ${addedNames.length === 1 ? "dataset" : "datasets"}. Your files and display names remain in this tab only.`, "success");
-  } else if (addedNames.length > 0) {
-    showFeedback(`Added ${addedNames.length} ${addedNames.length === 1 ? "dataset" : "datasets"}; ${errors.length} ${errors.length === 1 ? "file couldn’t be read" : "files couldn’t be read"}.`, "error", errors);
+  if (readyToReview.length > 0) {
+    pendingImports.push(...readyToReview);
+    renderReviewQueue();
+  }
+
+  if (readyToReview.length > 0 && errors.length === 0) {
+    showFeedback(`${readyToReview.length} ${readyToReview.length === 1 ? "file is" : "files are"} ready to review. Nothing is imported until you confirm it.`, "success");
+  } else if (readyToReview.length > 0) {
+    showFeedback(`${readyToReview.length} ${readyToReview.length === 1 ? "file is" : "files are"} ready to review; ${errors.length} ${errors.length === 1 ? "file couldn’t be read" : "files couldn’t be read"}.`, "error", errors);
   } else {
     showFeedback(`${errors.length === 1 ? "This file" : "These files"} couldn’t be added.`, "error", errors);
   }
 }
 
+function isCsvFile(file) {
+  return file.name?.toLocaleLowerCase().endsWith(".csv") || file.type === "text/csv";
+}
+
+function isSupportedImage(file) {
+  return ["image/png", "image/jpeg", "image/webp"].includes(file.type)
+    || /\.(?:png|jpe?g|webp)$/i.test(file.name ?? "");
+}
+
+function createReviewItem(file, { games, sourceType, rawText = "", previewUrl = "" }) {
+  const sourceFileName = file.name || (sourceType === "image" ? "Uploaded image" : "Uploaded CSV");
+  const displayName = sourceFileName.replace(/\.[^.]+$/, "") || sourceFileName || "Untitled dataset";
+  return {
+    id: makeId(),
+    sourceFileName,
+    displayName,
+    sourceType,
+    games: games.map((game) => ({
+      title: game.title,
+      hours: String(game.hours),
+      confidence: Number.isFinite(game.confidence) ? game.confidence : null,
+    })),
+    rawText,
+    previewUrl,
+  };
+}
+
+async function recognizeImage(file) {
+  const worker = await getOcrWorker();
+  return worker.recognize(file);
+}
+
+async function getOcrWorker() {
+  if (!ocrWorkerPromise) {
+    ocrWorkerPromise = import("https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/dist/tesseract.esm.min.js")
+      .then((module) => (module.createWorker ?? module.default?.createWorker)("eng", 1, {
+        workerPath: "https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/dist/worker.min.js",
+        langPath: "https://tessdata.projectnaptha.com/4.0.0",
+        logger: ({ status, progress }) => {
+          const progressText = Number.isFinite(progress) ? ` ${Math.round(progress * 100)}%` : "";
+          showFeedback(`Tesseract.js: ${status}${progressText}`, "loading");
+        },
+      }))
+      .catch((error) => {
+        ocrWorkerPromise = null;
+        throw new Error(`Couldn’t load the OCR engine. Check your internet connection and try again. ${error.message}`);
+      });
+  }
+  return ocrWorkerPromise;
+}
+
+function renderReviewQueue() {
+  const fragment = document.createDocumentFragment();
+  pendingImports.forEach((item) => fragment.append(renderReviewCard(item)));
+  reviewQueue.replaceChildren(fragment);
+  reviewCount.textContent = String(pendingImports.length);
+  reviewSummary.textContent = pendingImports.length === 0
+    ? ""
+    : "Edit titles and hours, then import each file into your reports.";
+  importReview.hidden = pendingImports.length === 0;
+}
+
+function renderReviewCard(item) {
+  const card = document.createElement("article");
+  card.className = "review-card";
+  card.dataset.reviewId = item.id;
+
+  const header = document.createElement("div");
+  header.className = "review-card-header";
+  const heading = document.createElement("div");
+  heading.className = "review-card-heading";
+  const fileName = document.createElement("h3");
+  fileName.textContent = item.sourceFileName;
+  const meta = document.createElement("p");
+  meta.className = "review-card-meta";
+  meta.textContent = item.sourceType === "image"
+    ? `${item.games.length} possible rows from image OCR${item.games.length > 0 ? " · orange rows have lower OCR confidence" : " · no rows detected; add rows below"}`
+    : item.sourceType === "steam"
+      ? `${item.games.length} rows fetched from Steam · review before importing and downloading CSV`
+      : `${item.games.length} rows from CSV · every row can be edited before import`;
+  heading.append(fileName, meta);
+
+  const nameWrap = document.createElement("div");
+  nameWrap.className = "review-name-wrap";
+  const nameId = `review-name-${item.id}`;
+  const nameLabel = document.createElement("label");
+  nameLabel.className = "field-caption";
+  nameLabel.htmlFor = nameId;
+  nameLabel.textContent = "DISPLAY NAME";
+  const nameInput = document.createElement("input");
+  nameInput.id = nameId;
+  nameInput.type = "text";
+  nameInput.maxLength = 80;
+  nameInput.autocomplete = "off";
+  nameInput.dataset.reviewField = "display-name";
+  nameInput.value = item.displayName;
+  nameWrap.append(nameLabel, nameInput);
+  header.append(heading, nameWrap);
+
+  const tableWrap = document.createElement("div");
+  tableWrap.className = "review-table-wrap";
+  const table = document.createElement("table");
+  table.className = "review-table";
+  const thead = document.createElement("thead");
+  const headerRow = document.createElement("tr");
+  ["GAME TITLE", "PLAYTIME HOURS", ""].forEach((label, index) => {
+    const th = document.createElement("th");
+    th.scope = "col";
+    th.textContent = label;
+    if (index === 1) th.className = "review-hours-column";
+    if (index === 2) th.className = "review-remove-column";
+    headerRow.append(th);
+  });
+  thead.append(headerRow);
+  const tbody = document.createElement("tbody");
+  item.games.forEach((game, index) => tbody.append(renderReviewRow(game, index)));
+  if (item.games.length === 0) {
+    const emptyRow = document.createElement("tr");
+    const emptyCell = document.createElement("td");
+    emptyCell.colSpan = 3;
+    emptyCell.textContent = "No game rows were detected. Add rows manually or use the OCR text below as a reference.";
+    emptyRow.append(emptyCell);
+    tbody.append(emptyRow);
+  }
+  table.append(thead, tbody);
+  tableWrap.append(table);
+
+  const footer = document.createElement("div");
+  footer.className = "review-card-footer";
+  const hint = document.createElement("p");
+  hint.className = "review-row-hint";
+  hint.textContent = "Blank rows are ignored. Duplicate titles are combined when imported.";
+  const actions = document.createElement("div");
+  actions.className = "review-card-actions";
+  actions.append(
+    createReviewButton("Add row", "add-row", "button-quiet"),
+    createReviewButton("Discard", "discard", "button-quiet"),
+    createReviewButton("Import dataset", "import", "button-primary"),
+  );
+  footer.append(hint, actions);
+
+  card.append(header, tableWrap);
+  if (item.previewUrl) card.append(renderImagePreview(item));
+  if (item.rawText) card.append(renderOcrTranscript(item.rawText));
+  card.append(footer);
+  return card;
+}
+
+function renderReviewRow(game, index) {
+  const row = document.createElement("tr");
+  row.dataset.rowIndex = String(index);
+  row.dataset.confidence = Number.isFinite(game.confidence) ? String(game.confidence) : "";
+  if (Number.isFinite(game.confidence) && game.confidence < 70) {
+    row.className = "review-row-low-confidence";
+    row.title = `OCR confidence ${Math.round(game.confidence)}%; check this row against the source image.`;
+  }
+
+  const titleCell = document.createElement("td");
+  const titleInput = document.createElement("input");
+  titleInput.className = "review-input review-input-title";
+  titleInput.type = "text";
+  titleInput.maxLength = 160;
+  titleInput.autocomplete = "off";
+  titleInput.dataset.reviewField = "title";
+  titleInput.value = game.title;
+  titleInput.setAttribute("aria-label", `Game title, row ${index + 1}`);
+  titleCell.append(titleInput);
+
+  const hoursCell = document.createElement("td");
+  const hoursInput = document.createElement("input");
+  hoursInput.className = "review-input review-input-hours";
+  hoursInput.type = "number";
+  hoursInput.min = "0";
+  hoursInput.step = "any";
+  hoursInput.inputMode = "decimal";
+  hoursInput.dataset.reviewField = "hours";
+  hoursInput.value = game.hours;
+  hoursInput.setAttribute("aria-label", `Playtime hours, row ${index + 1}`);
+  hoursCell.append(hoursInput);
+
+  const removeCell = document.createElement("td");
+  const removeButton = createReviewButton("×", "remove-row", "review-remove-row");
+  removeButton.dataset.rowIndex = String(index);
+  removeButton.setAttribute("aria-label", `Remove row ${index + 1}`);
+  removeCell.append(removeButton);
+  row.append(titleCell, hoursCell, removeCell);
+  return row;
+}
+
+function createReviewButton(label, action, className) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = `button ${className}`;
+  button.dataset.reviewAction = action;
+  button.textContent = label;
+  return button;
+}
+
+function renderImagePreview(item) {
+  const details = document.createElement("details");
+  details.className = "ocr-transcript";
+  const summary = document.createElement("summary");
+  summary.textContent = "Show source image";
+  const image = document.createElement("img");
+  image.className = "review-source-image";
+  image.src = item.previewUrl;
+  image.alt = `Source image: ${item.sourceFileName}`;
+  image.loading = "lazy";
+  details.append(summary, image);
+  return details;
+}
+
+function renderOcrTranscript(rawText) {
+  const details = document.createElement("details");
+  details.className = "ocr-transcript";
+  const summary = document.createElement("summary");
+  summary.textContent = "Show full OCR text";
+  const transcript = document.createElement("pre");
+  transcript.textContent = rawText;
+  details.append(summary, transcript);
+  return details;
+}
+
+function captureReviewCard(card, item) {
+  item.displayName = card.querySelector('[data-review-field="display-name"]').value;
+  item.games = Array.from(card.querySelectorAll(".review-table tbody tr[data-row-index]"), (row) => {
+    const confidence = Number(row.dataset.confidence);
+    return {
+      title: row.querySelector('[data-review-field="title"]').value,
+      hours: row.querySelector('[data-review-field="hours"]').value,
+      confidence: Number.isFinite(confidence) && row.dataset.confidence !== "" ? confidence : null,
+    };
+  });
+}
+
+function showReviewError(card, message) {
+  let error = card.querySelector(".review-error");
+  if (!error) {
+    error = document.createElement("p");
+    error.className = "review-error";
+    error.setAttribute("role", "alert");
+    card.append(error);
+  }
+  error.textContent = message;
+}
+
+function discardReviewItem(id) {
+  const item = pendingImports.find((candidate) => candidate.id === id);
+  if (item?.previewUrl) URL.revokeObjectURL(item.previewUrl);
+  pendingImports = pendingImports.filter((candidate) => candidate.id !== id);
+}
+
 async function renderDatasets() {
   const datasets = await store.list();
-  const fragment = document.createDocumentFragment();
-  datasets.forEach((dataset, index) => fragment.append(renderDataset(dataset, index)));
-  datasetsContainer.replaceChildren(fragment);
+  const maxGameCount = datasets.reduce((max, dataset) => Math.max(max, dataset.games.length), 0);
+  if (gameLimit !== null && maxGameCount > 0 && gameLimit > maxGameCount) gameLimit = maxGameCount;
+  const sliderMax = Math.max(1, maxGameCount);
+  gameLimitInput.max = String(sliderMax);
+  gameLimitInput.value = String(gameLimit ?? sliderMax);
+  gameLimitValue.style.width = `calc(${String(sliderMax).length * 2}ch + 1.5em)`;
+  gameLimitValue.textContent = `${gameLimit ?? maxGameCount} / ${maxGameCount}`;
+
+  const displayDatasets = datasets.map((dataset) => {
+    const games = selectTopGames(dataset.games, gameLimit ?? Infinity);
+    return {
+      ...dataset,
+      games,
+      csvTotal: games.reduce((sum, game) => sum + game.hours, 0),
+    };
+  });
+  const maxCsvTotal = displayDatasets.reduce((max, dataset) => Math.max(max, dataset.csvTotal), 0);
+  const maxBubbleHours = displayDatasets.reduce((max, dataset) => dataset.games.reduce(
+    (datasetMax, game) => Math.max(datasetMax, game.hours), max,
+  ), 0);
+  const bubbleLayouts = displayDatasets.map((dataset) => createBubbleLayout(dataset, maxBubbleHours));
+  const maxBubbleExtent = bubbleLayouts.reduce((max, layout) => Math.max(max, layout.extent), 0);
+  const displays = document.createDocumentFragment();
+  const chartDisplays = {
+    bar: document.createDocumentFragment(),
+    pie: document.createDocumentFragment(),
+    bubble: document.createDocumentFragment(),
+  };
+  const breakdowns = document.createDocumentFragment();
+
+  datasets.forEach((dataset, index) => {
+    const displayDataset = displayDatasets[index];
+    displays.append(renderDisplaySettings(dataset, displayDataset, index));
+    chartDisplays.bar.append(renderChartDisplay(displayDataset, "bar", renderBarChart, { maxTotalHours: maxCsvTotal }));
+    chartDisplays.pie.append(renderChartDisplay(displayDataset, "pie", renderPieChart));
+    chartDisplays.bubble.append(renderChartDisplay(displayDataset, "bubble", renderBubbleChart, {
+      layout: bubbleLayouts[index],
+      maxExtent: maxBubbleExtent,
+    }));
+    breakdowns.append(renderGameBreakdown(displayDataset, dataset.games.length));
+  });
+
+  displayList.replaceChildren(displays);
+  Object.entries(chartDisplays).forEach(([kind, fragment]) => chartDisplayLists[kind].replaceChildren(fragment));
+  gameBreakdowns.replaceChildren(breakdowns);
   datasetCount.textContent = String(datasets.length);
   datasetsSection.hidden = datasets.length === 0;
   emptyState.hidden = datasets.length > 0;
 }
 
-function renderDataset(dataset, index) {
-  const card = template.content.firstElementChild.cloneNode(true);
+function renderDisplaySettings(dataset, displayDataset, index) {
+  const card = document.createElement("article");
+  card.className = "display-setting-card";
   card.dataset.datasetId = dataset.id;
-  field(card, "index").textContent = String(index + 1).padStart(2, "0");
-  field(card, "display-name").value = dataset.displayName;
-  field(card, "display-name").setAttribute("aria-label", `Display name for ${dataset.sourceFileName}`);
-  field(card, "source-name").textContent = `SOURCE FILE · ${dataset.sourceFileName}`;
-  field(card, "csv-total").textContent = formatHours(dataset.csvTotal);
-  field(card, "game-count").textContent = new Intl.NumberFormat().format(dataset.games.length);
 
-  const score = calculateSimilarityScore(dataset.games);
-  field(card, "similarity").textContent = score.toFixed(3);
-  card.querySelector(".metric-track i").style.width = `${score * 100}%`;
-  field(card, "table-count").textContent = `${dataset.games.length} ${dataset.games.length === 1 ? "title" : "titles"}`;
+  const header = document.createElement("div");
+  header.className = "display-setting-header";
+  const identity = document.createElement("div");
+  identity.className = "display-identity";
+  const indexBadge = document.createElement("span");
+  indexBadge.className = "dataset-index";
+  indexBadge.setAttribute("aria-hidden", "true");
+  indexBadge.textContent = String(index + 1).padStart(2, "0");
 
-  renderBarChart(chart(card, "bar"), dataset);
-  renderPieChart(chart(card, "pie"), dataset);
-  renderBubbleChart(chart(card, "bubble"), dataset);
-  renderGameTable(field(card, "game-rows"), dataset);
+  const nameWrap = document.createElement("div");
+  nameWrap.className = "dataset-name-wrap";
+  const nameId = `display-name-${index}`;
+  const nameLabel = document.createElement("label");
+  nameLabel.className = "field-caption";
+  nameLabel.htmlFor = nameId;
+  nameLabel.textContent = "DISPLAY NAME";
+  const nameInput = document.createElement("input");
+  nameInput.id = nameId;
+  nameInput.className = "dataset-name";
+  nameInput.type = "text";
+  nameInput.maxLength = 80;
+  nameInput.autocomplete = "off";
+  nameInput.dataset.field = "display-name";
+  nameInput.setAttribute("aria-label", `Display name ${index + 1}`);
+  nameInput.value = dataset.displayName;
+
+  const saveControl = document.createElement("div");
+  saveControl.className = "dataset-save-control";
+  const saveLabel = document.createElement("label");
+  saveLabel.className = "dataset-save-label";
+  const saveCheckbox = document.createElement("input");
+  saveCheckbox.type = "checkbox";
+  saveCheckbox.checked = dataset.saveToBrowser === true;
+  saveCheckbox.disabled = !store.persistent;
+  saveCheckbox.dataset.field = "save-to-browser";
+  saveCheckbox.setAttribute("aria-label", `Save ${dataset.displayName} to this browser`);
+  const saveText = document.createElement("span");
+  saveText.textContent = "Save to browser";
+  saveLabel.append(saveCheckbox, saveText);
+  const saveInfo = document.createElement("span");
+  saveInfo.className = "save-info";
+  saveInfo.textContent = "i";
+  saveInfo.title = "When checked, this dataset is stored only on this PC in this browser. It is not uploaded to a server. Clearing this site’s browser data removes it.";
+  saveInfo.tabIndex = 0;
+  saveInfo.setAttribute("role", "img");
+  saveInfo.setAttribute("aria-label", saveInfo.title);
+  saveControl.append(saveLabel, saveInfo);
+  nameWrap.append(nameLabel, nameInput, saveControl);
+  identity.append(indexBadge, nameWrap);
+
+  const removeButton = document.createElement("button");
+  removeButton.className = "button button-quiet remove-button";
+  removeButton.type = "button";
+  removeButton.dataset.action = "remove";
+  removeButton.setAttribute("aria-label", `Remove ${dataset.displayName}`);
+  removeButton.textContent = "Remove";
+  header.append(identity, removeButton);
+
+  const metrics = document.createElement("div");
+  metrics.className = "display-metrics";
+  metrics.append(
+    renderMetric("PLAYTIME SHOWN", formatHours(displayDataset.csvTotal), "hours in selection"),
+    renderMetric("GAMES SHOWN", new Intl.NumberFormat().format(displayDataset.games.length), `of ${dataset.games.length} titles`),
+    renderHourDistributionMetric(displayDataset.games),
+  );
+  card.append(header, metrics);
   return card;
+}
+
+function renderMetric(labelText, valueText, unitText) {
+  const metric = document.createElement("div");
+  metric.className = "metric-card";
+  const label = document.createElement("span");
+  label.className = "metric-label";
+  label.textContent = labelText;
+  const value = document.createElement("strong");
+  value.textContent = valueText;
+  const unit = document.createElement("span");
+  unit.className = "metric-unit";
+  unit.textContent = unitText;
+  metric.append(label, value, unit);
+  return metric;
+}
+
+function renderHourDistributionMetric(games) {
+  const ratio = calculateHourDistributionRatio(games);
+  const position = hourDistributionRatioScalePosition(ratio);
+  const metric = document.createElement("div");
+  metric.className = "metric-card metric-score";
+  const label = document.createElement("span");
+  label.className = "metric-label";
+  label.textContent = "HOUR DISTRIBUTION RATIO";
+  const info = document.createElement("span");
+  info.className = "info-mark";
+  info.title = "Scale position: 0 is an even distribution, 50 is a ratio of 0.1, and 100 is concentrated in one title. Hover the bar for the raw ratio.";
+  info.textContent = "i";
+  label.append(info);
+
+  const value = document.createElement("strong");
+  value.dataset.field = "hour-distribution-ratio";
+  value.textContent = String(Math.round(position));
+  const unit = document.createElement("span");
+  unit.className = "metric-unit";
+  unit.append(document.createTextNode("0 even"));
+
+  const track = document.createElement("span");
+  track.className = "metric-track";
+  track.title = `Raw hour distribution ratio: ${ratio}`;
+  track.setAttribute("role", "img");
+  track.setAttribute("aria-label", `Hour distribution ratio raw value ${ratio}; scale position ${Math.round(position)} out of 100`);
+  const fill = document.createElement("i");
+  fill.style.width = `${position}%`;
+  const baseline = document.createElement("b");
+  baseline.setAttribute("aria-hidden", "true");
+  track.append(fill, baseline);
+  unit.append(track, document.createTextNode("1 concentrated"));
+  metric.append(label, value, unit);
+  return metric;
+}
+
+function renderChartDisplay(dataset, kind, renderChart, chartOptions = {}) {
+  const figure = document.createElement("figure");
+  figure.className = `display-chart-panel display-chart-panel-${kind}`;
+  const caption = document.createElement("figcaption");
+  caption.textContent = dataset.displayName;
+  const content = document.createElement("div");
+  content.className = `chart-content chart-content-${kind}`;
+  content.dataset.chart = kind;
+  figure.append(caption, content);
+  renderChart(content, dataset, chartOptions);
+  return figure;
+}
+
+function renderGameBreakdown(dataset, totalGameCount) {
+  const details = document.createElement("details");
+  details.className = "game-list";
+  const summary = document.createElement("summary");
+  const name = document.createElement("span");
+  name.textContent = dataset.displayName;
+  const count = document.createElement("span");
+  count.className = "table-count";
+  count.textContent = `${dataset.games.length} of ${totalGameCount} titles`;
+  const chevron = document.createElement("span");
+  chevron.className = "details-chevron";
+  chevron.setAttribute("aria-hidden", "true");
+  chevron.textContent = "⌄";
+  summary.append(name, count, chevron);
+
+  const tableWrap = document.createElement("div");
+  tableWrap.className = "table-wrap";
+  const table = document.createElement("table");
+  const thead = document.createElement("thead");
+  const headerRow = document.createElement("tr");
+  ["GAME", "HOURS", "SHARE OF CSV"].forEach((text, index) => {
+    const header = document.createElement("th");
+    header.scope = "col";
+    if (index > 0) header.className = "numeric";
+    header.textContent = text;
+    headerRow.append(header);
+  });
+  thead.append(headerRow);
+  const tbody = document.createElement("tbody");
+  renderGameTable(tbody, dataset);
+  table.append(thead, tbody);
+  tableWrap.append(table);
+  details.append(summary, tableWrap);
+  return details;
 }
 
 function renderGameTable(tbody, dataset) {
@@ -159,14 +813,6 @@ function numericCell(text) {
   return cell;
 }
 
-function field(root, name) {
-  return root.querySelector(`[data-field="${name}"]`);
-}
-
-function chart(root, name) {
-  return root.querySelector(`[data-chart="${name}"]`);
-}
-
 function showFeedback(message, kind, errors = []) {
   feedback.replaceChildren();
   feedback.dataset.kind = kind;
@@ -185,10 +831,40 @@ function showFeedback(message, kind, errors = []) {
   }
 }
 
+function showSteamFeedback(message, kind) {
+  steamFeedback.textContent = message;
+  steamFeedback.dataset.kind = kind;
+  steamFeedback.hidden = false;
+}
+
+function downloadCsv(csv, fileName) {
+  const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = fileName;
+  link.hidden = true;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 0);
+}
+
 function clearFeedback() {
   feedback.hidden = true;
   feedback.replaceChildren();
   delete feedback.dataset.kind;
+}
+
+async function configureSteamImport() {
+  try {
+    const response = await fetch("/api/config");
+    if (!response.ok) return;
+    const config = await response.json();
+    steamImportSection.hidden = config.steamImportEnabled !== true;
+  } catch {
+    // Static hosts and servers without a config endpoint keep API features hidden.
+  }
 }
 
 function makeId() {

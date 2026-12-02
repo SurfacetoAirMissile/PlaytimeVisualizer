@@ -1,12 +1,27 @@
 # Playtime Studio
 
-Playtime Studio includes a browser-based report page and a Python command-line tool for turning Steam playtime CSVs into useful visualizations.
+Playtime Studio includes a browser-based report page with CSV and image import, plus a Python command-line tool for turning Steam playtime CSVs into useful visualizations.
 
 ## Browser app
 
-Preview locally by running `python -m http.server 8000` in the repository folder, then open `http://localhost:8000`. For the live site, publish the repository with GitHub Pages. No build step or runtime server is required for deployment. In the page, choose or drop one or more CSV files to see a playtime breakdown, game table, similarity score, and bar, pie, and bubble charts. Give each upload a display name that is more useful than its source filename; the name is only a label in the current tab.
+Run the local app with Node.js 18 or newer using `npm start`, then open `http://127.0.0.1:8000`. On Windows, you can instead double-click `startServer.bat` and press **R** to restart the server or **Q** to quit. You can choose or drop CSVs, or fetch a public Steam library using a profile URL, SteamID64, or custom ID. Uploaded CSV and Steam rows open in a review table where titles and hours can be corrected before import. The app shows a game table, hour distribution ratio on an exponential 0–100 scale, and bar, pie, and bubble charts grouped by chart type. Each chart is labeled with the display name you choose for its data. Display names remain editable; each dataset has a **Save to browser** checkbox that starts unchecked.
 
-The browser app reads files locally. It recognizes common game/title and hours headers, headerless two-column CSVs, and comma, semicolon, tab, or pipe delimiters. Duplicate game titles are combined. CSV contents and display names are kept in memory only: nothing is uploaded to a server or retained after the page is refreshed or closed.
+CSV files are parsed in the browser. Confirmed imports are kept in the current page session by default and are lost if you reload or close the page. Checking **Save to browser** stores that dataset's game rows and display name in the browser's IndexedDB on this device; the original CSV is not saved or uploaded. Saved data is local to the browser and site, and is removed if you clear that site's browser data. Private browsing sessions may discard it when closed. Image OCR is currently disabled; use a CSV file or the Steam import controls instead. Steam imports send the profile identifier to the local Node server, which uses your Steam API key to request public game details; the generated rows go through review, and the corrected CSV downloads when you confirm the import. The resulting dataset is not stored on this app's server.
+
+### Steam import setup
+
+1. Create a Steam Web API key at <https://steamcommunity.com/dev/apikey>.
+2. Set it in the server environment (do not put it in browser code or commit it to the repository). In PowerShell:
+
+   ```powershell
+   $env:STEAM_API_KEY = "your-steam-web-api-key"
+   npm start
+   ```
+
+   Without a key, CSV uploads still work and the Steam import controls stay hidden. The server binds to `127.0.0.1` by default and keeps the key server-side.
+3. Paste a `steamcommunity.com/id/...` or `/profiles/...` URL, a 17-digit SteamID64, or a vanity/custom ID into the Steam import field. The account’s **Game details** privacy setting must allow public access. Review the fetched games and confirm the import to download `steam_playtime_<SteamID64>.csv` and add it to the comparison.
+
+The app uses Steam’s `ResolveVanityURL` and `GetOwnedGames` Web API methods. GitHub Pages can host CSV uploads; without a same-origin backend configured with `STEAM_API_KEY`, Steam import stays hidden. Do not expose this local server publicly without adding appropriate hosting protections.
 
 ### Publish with GitHub Pages
 
@@ -15,7 +30,7 @@ The browser app reads files locally. It recognizes common game/title and hours h
 3. Under **Build and deployment**, choose **Deploy from a branch**, select the branch containing the site (usually `main`) and the `/(root)` folder, then save.
 4. Open the Pages URL shown in those settings. Changes to the static files publish from that branch automatically.
 
-The site uses relative asset paths and can be served from a GitHub project page subpath. There is no shared upload storage; accepting submissions for all visitors would require a backend or a separate authenticated publishing workflow.
+The static site uses relative asset paths and can be served from a GitHub project page subpath. There is no shared upload storage; accepting submissions for all visitors would require a backend or a separate authenticated publishing workflow.
 
 ## Python command-line tool
 
@@ -24,7 +39,7 @@ The CLI can turn a CSV of game titles and playtime hours into:
 - a white-background JPG with a proportional bar chart and a compact colour key;
 - a bubble-chart JPG, with circle area proportional to playtime;
 - a pie-chart JPG showing playtime shares; and
-- a Markdown table with each game's hours, percentage share, and a playtime-similarity score.
+- a Markdown table with each game's hours, percentage share, and hour distribution ratio position on an exponential 0–100 scale.
 
 If an all-time total is supplied, the bar JPG includes a second bar, the pie JPG shows a second pie, and missing hours are shown in gray. The bubble JPG adds a gray bubble for missing hours. The Markdown table also includes each game's percentage of that all-time total.
 
@@ -32,7 +47,7 @@ Bar-segment numbers map to the compact colour key below the chart. The bubble ch
 
 Detailed graph images default to four times the base pixel dimensions. Set a different positive integer scale with `--resolution-scale`; the guided mode also prompts for it. The all-graphs overview is rendered at about half the selected scale (at least 1x) to keep the collage manageable. In combined reports, bar panels are stacked vertically, while pie and bubble panels use a near-square grid. Chart panels are narrower to reduce unused space. Bar lengths and bubble sizes use consistent scales across datasets. Bubble packing favors a round silhouette, is centered on its playtime-weighted center of mass, and has a close-fitting circular outline. Matching game titles share a colour across CSVs; punctuation, spacing, accents, common Roman-numeral suffixes, and small one-character spelling differences are normalized when matching. Colour keys are ordered top-to-bottom.
 
-The playtime-similarity score is a normalized concentration score calculated from the listed titles' hours (unaccounted hours are excluded): **0** means hours are perfectly evenly spread across titles, and **1** means all listed hours belong to one title. The score is included in each chart panel and in the Markdown report.
+Hour distribution ratio is the normalized concentration ratio calculated from the listed titles' hours (unaccounted hours are excluded): **0** means hours are perfectly evenly spread across titles, and **1** means all listed hours belong to one title. Reports map the ratio to an exponential position from **0** to **100**: a ratio of **0** maps to 0, the **0.1 baseline** maps to 50 (the midpoint), and a ratio of **1** maps to 100. The displayed number is the position along the bar, not a percentage; hover over the browser bar to see the raw ratio. The raw ratio remains included in the Markdown report for reference.
 
 ## Python CLI requirements
 
@@ -75,7 +90,7 @@ For multiple CSVs, repeat `--csv`. Repeat `--total-hours` in the same order, or 
 python playtime_report.py --csv player_a.csv --csv player_b.csv --total-hours 20000 --total-hours none
 ```
 
-Multiple inputs produce a vertical stack of bar panels (`combined_playtime_report.jpg`), near-square grids of bubble and pie panels (`combined_playtime_bubble.jpg` and `combined_playtime_pie.jpg`), a single `combined_playtime_overview.jpg`, and one Markdown file with a separate titled table and score for each CSV. Each image panel is labeled with the original CSV filename (not its path). The overview places graph types left-to-right; datasets are stacked for bars and arranged in a grid for bubbles and pies.
+Multiple inputs produce a vertical stack of bar panels (`combined_playtime_report.jpg`), near-square grids of bubble and pie panels (`combined_playtime_bubble.jpg` and `combined_playtime_pie.jpg`), a single `combined_playtime_overview.jpg`, and one Markdown file with a separate titled table and hour distribution ratio position for each CSV. Each image panel is labeled with the original CSV filename (not its path). The overview places graph types left-to-right; datasets are stacked for bars and arranged in a grid for bubbles and pies.
 
 Choose a different image resolution scale (default is `4`) with:
 
@@ -103,4 +118,4 @@ The CSV should have a header row with recognizable title/game and playtime/hours
 
 ## JavaScript parser tests
 
-With Node.js 18 or newer, run `npm test` from the repository root. The tests have no installed package dependencies.
+With Node.js 18 or newer, run `npm test` from the repository root. The tests have no installed package dependencies and include Steam identifier parsing and CSV export coverage.

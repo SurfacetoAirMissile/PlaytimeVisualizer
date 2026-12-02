@@ -1,7 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readdir, readFile } from "node:fs/promises";
-import { calculateSimilarityScore, parsePlaytimeCsv } from "../js/csv.js";
+import {
+  calculateHourDistributionRatio,
+  parsePlaytimeCsv,
+  hourDistributionRatioScalePosition,
+} from "../js/csv.js";
 
 test("parses recognized headers and combines duplicate titles case-insensitively", () => {
   const result = parsePlaytimeCsv("Game,Playtime (Hours)\nFactorio,12.5\nfactorio,2.5\nTerraria,4");
@@ -41,10 +45,20 @@ test("reports invalid headers, row values, and unclosed quotes", () => {
   assert.throws(() => parsePlaytimeCsv('Game,Hours\n"Never closed,2'), /never closed/);
 });
 
-test("requires a positive total and calculates the normalized similarity score", () => {
+test("requires a positive total and calculates the normalized hour distribution ratio", () => {
   assert.throws(() => parsePlaytimeCsv("Game,Hours\nOne,0"), /greater than zero/);
-  assert.equal(calculateSimilarityScore([{ title: "One", hours: 2 }, { title: "Two", hours: 2 }]), 0);
-  assert.equal(calculateSimilarityScore([{ title: "One", hours: 4 }, { title: "Two", hours: 0 }]), 1);
+  assert.equal(calculateHourDistributionRatio([{ title: "One", hours: 2 }, { title: "Two", hours: 2 }]), 0);
+  assert.equal(calculateHourDistributionRatio([{ title: "One", hours: 4 }, { title: "Two", hours: 0 }]), 1);
+});
+
+test("maps hour distribution ratios to an exponential 0–100 scale centered at 0.1", () => {
+  assert.equal(hourDistributionRatioScalePosition(0), 0);
+  assert.equal(hourDistributionRatioScalePosition(0.1), 50);
+  assert.equal(hourDistributionRatioScalePosition(1), 100);
+  assert.ok(hourDistributionRatioScalePosition(0.05) < 50);
+  assert.ok(hourDistributionRatioScalePosition(0.55) > 50);
+  assert.ok(hourDistributionRatioScalePosition(0.05) < hourDistributionRatioScalePosition(0.1));
+  assert.ok(hourDistributionRatioScalePosition(0.55) < hourDistributionRatioScalePosition(1));
 });
 
 test("parses every checked-in playtime CSV example", async () => {

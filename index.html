@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#101411">
-    <meta name="description" content="Upload Steam playtime CSVs and view game charts and hours in your browser.">
+    <meta name="description" content="Import public Steam playtime or upload CSVs to view game charts and hours in your browser.">
     <title>Playtime Studio</title>
     <link rel="icon" href="./favicon.svg" type="image/svg+xml">
     <link rel="stylesheet" href="./styles.css">
@@ -40,29 +40,108 @@
             </div>
             <div class="dropzone-copy">
               <p class="dropzone-title">Drop your CSV files here</p>
-              <p class="dropzone-subtitle">or choose them from your device</p>
+              <p class="dropzone-subtitle">Review and correct every row before it enters your reports.</p>
             </div>
             <label class="button button-primary file-picker" for="file-input">
               <input id="file-input" type="file" accept=".csv,text/csv" multiple>
-              <span>Choose CSVs</span>
+              <span>Choose files</span>
             </label>
           </div>
+          <section id="steam-import" class="steam-import" aria-labelledby="steam-import-heading" hidden>
+            <div class="steam-import-heading">
+              <div>
+                <p class="section-kicker">STEAM IMPORT</p>
+                <h2 id="steam-import-heading">Fetch a public game library</h2>
+              </div>
+              <span class="steam-api-note">Official Steam Web API</span>
+            </div>
+            <form id="steam-import-form">
+              <label class="field-caption" for="steam-profile">PROFILE URL, STEAM ID64, OR CUSTOM ID</label>
+              <div class="steam-import-controls">
+                <input id="steam-profile" name="profile" type="text" autocomplete="url" spellcheck="false" placeholder="steamcommunity.com/id/… or 7656…" required>
+                <button id="steam-import-button" class="button button-primary" type="submit">Fetch &amp; review</button>
+              </div>
+            </form>
+            <p class="steam-import-hint">Game details must be public. The profile identifier is sent to this app’s local server and Steam; your API key stays on the server.</p>
+            <div id="steam-feedback" class="steam-feedback" role="status" aria-live="polite" hidden></div>
+          </section>
           <div class="upload-footer">
             <p class="format-hint"><span class="file-chip">CSV</span> Game title + playtime hours · multiple files supported</p>
-            <p class="privacy-note"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 7V5a4 4 0 0 1 8 0v2m-9 0h10v7H3V7Z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><circle cx="8" cy="10" r="1" fill="currentColor"/></svg> Files stay in this tab. Nothing is uploaded or saved.</p>
+            <p class="privacy-note"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 7V5a4 4 0 0 1 8 0v2m-9 0h10v7H3V7Z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><circle cx="8" cy="10" r="1" fill="currentColor"/></svg><span id="privacy-note-text">Datasets stay in this tab unless you choose “Save to browser” for them.</span></p>
           </div>
           <div id="upload-feedback" class="upload-feedback" role="status" aria-live="polite" hidden></div>
+        </section>
+
+        <section id="import-review" class="import-review" aria-labelledby="review-heading" hidden>
+          <div class="review-heading-row">
+            <div>
+              <p class="section-kicker">CHECK BEFORE IMPORT</p>
+              <h2 id="review-heading">Review rows <span id="review-count" class="count-badge">0</span></h2>
+            </div>
+            <p id="review-summary" class="review-summary" aria-live="polite"></p>
+          </div>
+          <div id="review-queue" class="review-queue"></div>
         </section>
 
         <section id="datasets-section" class="datasets-section" aria-labelledby="datasets-heading" hidden>
           <div class="datasets-heading-row">
             <div>
-              <p class="section-kicker">YOUR REPORTS</p>
-              <h2 id="datasets-heading">Playtime breakdown <span id="dataset-count" class="count-badge">0</span></h2>
+              <p class="section-kicker">COMPARE DISPLAYS</p>
+              <h2 id="datasets-heading">Playtime comparison <span id="dataset-count" class="count-badge">0</span></h2>
             </div>
-            <p class="compare-hint">Rename each dataset to make it yours.</p>
+            <p class="compare-hint">Charts are grouped by type and labeled with your display names.</p>
           </div>
-          <div id="datasets" class="datasets-list"></div>
+          <div class="game-limit-panel">
+            <div class="game-limit-copy">
+              <label class="field-caption" for="game-limit">GAMES PER DISPLAY</label>
+              <p id="game-limit-hint">Set a shared cap on the most-played titles in each file.</p>
+            </div>
+            <div class="game-limit-control">
+              <output id="game-limit-value" for="game-limit" aria-live="polite">1 / 1</output>
+              <input id="game-limit" type="range" min="1" max="1" value="1" step="1" aria-describedby="game-limit-hint">
+            </div>
+          </div>
+          <div id="datasets" class="reports-layout">
+            <section class="display-settings" aria-labelledby="display-settings-heading">
+              <div class="report-group-heading">
+                <h3 id="display-settings-heading">Display names &amp; hour distribution</h3>
+                <span>Rename or remove a display here</span>
+              </div>
+              <div id="display-list" class="display-list"></div>
+            </section>
+
+            <div class="chart-groups">
+              <section class="chart-type-group" aria-labelledby="bar-group-heading">
+                <div class="report-group-heading">
+                  <h3 id="bar-group-heading">Hours by game</h3>
+                  <span>Common total scale · ticks show hours</span>
+                </div>
+                <div id="bar-displays" class="chart-display-grid" data-chart-group="bar"></div>
+              </section>
+              <section class="chart-type-group" aria-labelledby="pie-group-heading">
+                <div class="report-group-heading">
+                  <h3 id="pie-group-heading">Playtime share</h3>
+                  <span>Pie displays</span>
+                </div>
+                <div id="pie-displays" class="chart-display-grid" data-chart-group="pie"></div>
+              </section>
+              <section class="chart-type-group" aria-labelledby="bubble-group-heading">
+                <div class="report-group-heading">
+                  <h3 id="bubble-group-heading">Playtime by title</h3>
+                  <span>Bubble area represents hours</span>
+                </div>
+                <div id="bubble-displays" class="chart-display-grid" data-chart-group="bubble"></div>
+              </section>
+            </div>
+
+            <section class="game-breakdowns" aria-labelledby="breakdown-heading">
+              <div class="report-group-heading">
+                <h3 id="breakdown-heading">Game breakdowns</h3>
+                <span>Tables grouped by display</span>
+              </div>
+              <div id="game-breakdowns" class="game-breakdown-grid"></div>
+            </section>
+          </div>
         </section>
 
         <section id="empty-state" class="empty-state" aria-label="No uploaded datasets">
@@ -73,87 +152,10 @@
       </main>
 
       <footer class="site-footer">
-        <span>PLAYTIME STUDIO <span class="footer-dot">·</span> BROWSER-ONLY REPORTS</span>
+        <span>PLAYTIME STUDIO <span class="footer-dot">·</span> LOCAL-FIRST REPORTS</span>
         <span>Made for the hours you meant to spend elsewhere.</span>
       </footer>
     </div>
 
-    <template id="dataset-template">
-      <article class="dataset-card">
-        <div class="dataset-card-header">
-          <div class="dataset-identity">
-            <span class="dataset-index" data-field="index" aria-hidden="true">01</span>
-            <div class="dataset-name-wrap">
-              <label class="field-caption" data-field="name-label">DISPLAY NAME</label>
-              <input class="dataset-name" data-field="display-name" type="text" maxlength="80" autocomplete="off" aria-label="Dataset display name">
-              <p class="source-name" data-field="source-name"></p>
-            </div>
-          </div>
-          <button class="button button-quiet remove-button" type="button" data-action="remove">
-            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4h10M6 4V2.5h4V4m2 0-.6 9H4.6L4 4m3 2v4m2-4v4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
-            Remove
-          </button>
-        </div>
-
-        <div class="metrics-row">
-          <div class="metric-card">
-            <span class="metric-label">CSV PLAYTIME</span>
-            <strong data-field="csv-total">—</strong>
-            <span class="metric-unit">hours listed</span>
-          </div>
-          <div class="metric-card">
-            <span class="metric-label">GAMES</span>
-            <strong data-field="game-count">—</strong>
-            <span class="metric-unit">unique titles</span>
-          </div>
-          <div class="metric-card metric-score">
-            <span class="metric-label">PLAYTIME SIMILARITY <span class="info-mark" title="0 means playtime is evenly spread; 1 means one game accounts for all listed hours.">i</span></span>
-            <strong data-field="similarity">—</strong>
-            <span class="metric-unit">0 even <span class="metric-track"><i></i></span> 1 focused</span>
-          </div>
-        </div>
-
-        <div class="charts-section">
-          <div class="charts-heading">
-            <h3>At a glance</h3>
-            <span class="chart-note">Hover a mark for details</span>
-          </div>
-          <div class="chart-grid">
-            <figure class="chart-panel chart-panel-bar">
-              <figcaption><span class="chart-icon chart-icon-bar" aria-hidden="true">▰</span> Hours by game</figcaption>
-              <div class="chart-content" data-chart="bar"></div>
-            </figure>
-            <figure class="chart-panel chart-panel-pie">
-              <figcaption><span class="chart-icon chart-icon-pie" aria-hidden="true">◕</span> Playtime share</figcaption>
-              <div class="chart-content" data-chart="pie"></div>
-            </figure>
-            <figure class="chart-panel chart-panel-bubble">
-              <figcaption><span class="chart-icon chart-icon-bubble" aria-hidden="true">◉</span> Playtime by title</figcaption>
-              <div class="chart-content" data-chart="bubble"></div>
-            </figure>
-          </div>
-        </div>
-
-        <details class="game-list" open>
-          <summary>
-            <span>Game breakdown</span>
-            <span class="table-count" data-field="table-count"></span>
-            <span class="details-chevron" aria-hidden="true">⌄</span>
-          </summary>
-          <div class="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th scope="col">GAME</th>
-                  <th scope="col" class="numeric">HOURS</th>
-                  <th scope="col" class="numeric">SHARE OF CSV</th>
-                </tr>
-              </thead>
-              <tbody data-field="game-rows"></tbody>
-            </table>
-          </div>
-        </details>
-      </article>
-    </template>
   </body>
 </html>

@@ -17,17 +17,21 @@ export function colorForTitle(title) {
   return `hsl(${hue} 61% 68%)`;
 }
 
-export function renderBarChart(container, dataset) {
+export function renderBarChart(container, dataset, { maxTotalHours = dataset.csvTotal } = {}) {
   const svg = createSvg(container, "0 0 900 57", "bar-chart", `${dataset.displayName}: playtime bar chart`);
-  const maxHours = dataset.csvTotal;
+  const scaleTotal = Math.max(maxTotalHours, dataset.csvTotal);
   const barX = 105;
   const barWidth = 675;
   const barHeight = 24;
   const y = 10;
   appendText(svg, 0, y + 16, "CSV", "row-label");
+
+  const track = svgElement("rect", { x: barX, y, width: barWidth, height: barHeight, class: "bar-outline" });
+  svg.append(track);
+
   let cursor = 0;
   dataset.games.forEach((game) => {
-    const segmentWidth = (game.hours / maxHours) * barWidth;
+    const segmentWidth = (game.hours / scaleTotal) * barWidth;
     if (segmentWidth > 0) {
       const rect = svgElement("rect", {
         x: barX + cursor,
@@ -36,23 +40,31 @@ export function renderBarChart(container, dataset) {
         height: barHeight,
         fill: colorForTitle(game.title),
       });
-      appendTitle(rect, `${game.title}: ${formatHours(game.hours)} hours`);
+      makeInteractivePoint(rect, game, game.hours / dataset.csvTotal);
       svg.append(rect);
     }
     cursor += segmentWidth;
   });
 
-  const outline = svgElement("rect", { x: barX, y, width: barWidth, height: barHeight, class: "bar-outline" });
-  svg.append(outline);
+  const totalX = barX + (dataset.csvTotal / scaleTotal) * barWidth;
+  const totalTick = svgElement("line", {
+    x1: totalX,
+    x2: totalX,
+    y1: y - 4,
+    y2: y + barHeight + 4,
+    class: "bar-total-tick",
+  });
+  svg.append(totalTick);
   appendText(svg, 797, y + 16, `${formatHours(dataset.csvTotal)} h`, "row-total");
+  bindChartTooltip(svg);
 }
 
 export function renderPieChart(container, dataset) {
-  const svg = createSvg(container, "0 0 260 220", "pie-chart",
+  const svg = createSvg(container, "0 0 360 360", "pie-chart",
     `${dataset.displayName}: pie chart showing playtime share by game`);
-  const cx = 130;
-  const cy = 108;
-  const radius = 83;
+  const cx = 180;
+  const cy = 180;
+  const radius = 160;
   const segments = dataset.games
     .filter((game) => game.hours > 0)
     .map((game) => ({ ...game, color: colorForTitle(game.title) }));
@@ -60,8 +72,9 @@ export function renderPieChart(container, dataset) {
   const total = segments.reduce((sum, segment) => sum + segment.hours, 0);
   if (segments.length === 1) {
     const circle = svgElement("circle", { cx, cy, r: radius, fill: segments[0].color, stroke: "#151b16", "stroke-width": 1 });
-    appendTitle(circle, `${segments[0].title}: ${formatHours(segments[0].hours)} hours`);
+    makeInteractivePoint(circle, segments[0], segments[0].hours / total);
     svg.append(circle);
+    bindChartTooltip(svg);
     return;
   }
 
@@ -74,43 +87,42 @@ export function renderPieChart(container, dataset) {
       stroke: "#151b16",
       "stroke-width": 1,
     });
-    appendTitle(path, `${segment.title}: ${formatHours(segment.hours)} hours (${formatPercent(segment.hours / total)})`);
+    makeInteractivePoint(path, segment, segment.hours / total);
     svg.append(path);
     angle = nextAngle;
   });
+  bindChartTooltip(svg);
 }
 
-export function renderBubbleChart(container, dataset) {
-  const svg = createSvg(container, "0 0 760 150", "bubble-chart",
-    `${dataset.displayName}: bubble chart; circle area represents playtime`);
+export function createBubbleLayout(dataset, maxHours) {
   const bubbles = dataset.games
     .filter((game) => game.hours > 0)
     .map((game) => ({ ...game, color: colorForTitle(game.title) }))
     .sort((left, right) => right.hours - left.hours);
 
+  if (bubbles.length === 0) return { bubbles, center: { x: 0, y: 0 }, extent: 0 };
+
+  packBubbleCluster(bubbles, maxHours || bubbles[0].hours);
+  const center = bubbleCenterOfMass(bubbles);
+  return { bubbles, center, extent: bubbleExtentFromCenter(bubbles, center) };
+}
+
+export function renderBubbleChart(container, dataset, { layout, maxExtent = 0 } = {}) {
+  const svg = createSvg(container, "0 0 1 1", "bubble-chart",
+    `${dataset.displayName}: bubble chart; circle area represents hours on a shared scale`);
+
+  const bubbleLayout = layout ?? createBubbleLayout(dataset);
+  const { bubbles, center, extent } = bubbleLayout;
+  const totalHours = dataset.games.reduce((sum, game) => sum + game.hours, 0);
+  const viewSize = (Math.max(extent, maxExtent) + 8) * 2;
+  const viewCenter = viewSize / 2;
+  svg.setAttribute("viewBox", `0 0 ${viewSize} ${viewSize}`);
   if (bubbles.length === 0) return;
 
-  const maxHours = bubbles[0].hours;
-  const maxRadius = 56;
-  const maxWidth = 740;
-  let x = 10;
-  let rowY = 8;
-  let rowMaxRadius = 0;
-  let rowIsEmpty = true;
-  let contentHeight = 0;
-
   bubbles.forEach((game) => {
-    const radius = Math.max(4, Math.sqrt(game.hours / maxHours) * maxRadius);
-    if (!rowIsEmpty && x + radius * 2 > maxWidth) {
-      rowY += rowMaxRadius * 2 + 14;
-      x = 10;
-      rowMaxRadius = 0;
-      rowIsEmpty = true;
-    }
-
-    rowMaxRadius = Math.max(rowMaxRadius, radius);
-    const cx = x + radius;
-    const cy = rowY + rowMaxRadius;
+    const cx = viewCenter + game.x - center.x;
+    const cy = viewCenter + game.y - center.y;
+    const radius = game.radius;
     const circle = svgElement("circle", {
       cx,
       cy,
@@ -119,27 +131,168 @@ export function renderBubbleChart(container, dataset) {
       stroke: "rgba(238, 241, 232, .36)",
       "stroke-width": 1,
     });
-    appendTitle(circle, `${game.title}: ${formatHours(game.hours)} hours`);
+    makeInteractivePoint(circle, game, game.hours / totalHours);
     svg.append(circle);
 
-    if (radius >= 20) {
+    if (radius >= 18) {
+      const fontSize = Math.min(12, Math.max(8, radius / 4.5));
       const label = svgElement("text", {
         x: cx,
         y: cy + 3,
         "text-anchor": "middle",
-        "font-size": Math.min(12, Math.max(9, radius / 4.5)),
+        "font-size": fontSize,
         class: "bubble-label",
       });
-      label.textContent = truncate(game.title, Math.max(5, Math.floor(radius / 3.4)));
+      const lines = wrapBubbleTitle(game.title, Math.max(5, Math.floor(radius / 4)));
+      const lineHeight = fontSize * 1.05;
+      const firstBaseline = cy + 3 - (lines.length - 1) * lineHeight / 2;
+      lines.forEach((line, index) => {
+        const span = svgElement("tspan", { x: cx, y: firstBaseline + index * lineHeight });
+        span.textContent = line;
+        label.append(span);
+      });
       svg.append(label);
     }
+  });
+  bindChartTooltip(svg);
+}
 
-    x += radius * 2 + 8;
-    contentHeight = Math.max(contentHeight, cy + radius + 8);
-    rowIsEmpty = false;
+function packBubbleCluster(bubbles, maxHours) {
+  bubbles.forEach((bubble) => {
+    bubble.radius = Math.max(3, Math.sqrt(bubble.hours / maxHours) * 52);
+    bubble.x = 0;
+    bubble.y = 0;
   });
 
-  svg.setAttribute("viewBox", `0 0 760 ${Math.max(150, contentHeight)}`);
+  bubbles[0].x = 0;
+  bubbles[0].y = 0;
+  if (bubbles.length > 1) {
+    bubbles[1].x = bubbles[0].radius + bubbles[1].radius;
+    bubbles[1].y = 0;
+  }
+  if (bubbles.length > 2) {
+    bubbles[2].x = 0;
+    bubbles[2].y = -(bubbles[0].radius + bubbles[2].radius);
+    placeBubbleTangent(bubbles[1], bubbles[0], bubbles[2]);
+  }
+
+  for (let index = 3; index < bubbles.length; index += 1) {
+    const candidate = bubbles[index];
+    const placed = bubbles.slice(0, index);
+    let bestPosition = null;
+    let bestScore = Infinity;
+    const pairs = [];
+
+    for (let firstIndex = 0; firstIndex < placed.length; firstIndex += 1) {
+      for (let secondIndex = firstIndex + 1; secondIndex < placed.length; secondIndex += 1) {
+        const first = placed[firstIndex];
+        const second = placed[secondIndex];
+        const dx = second.x - first.x;
+        const dy = second.y - first.y;
+        pairs.push({ distanceSquared: dx * dx + dy * dy, first, second });
+      }
+    }
+
+    pairs.sort((left, right) => left.distanceSquared - right.distanceSquared);
+    pairs.slice(0, 120).forEach(({ first, second }) => {
+      placeBubbleTangent(first, second, candidate);
+      const positions = [[candidate.x, candidate.y]];
+      const dx = second.x - first.x;
+      const dy = second.y - first.y;
+      const distance = Math.hypot(dx, dy);
+      if (distance > 1e-12) {
+        const firstDistance = first.radius + candidate.radius;
+        const secondDistance = second.radius + candidate.radius;
+        const along = (firstDistance ** 2 + distance ** 2 - secondDistance ** 2) / (2 * distance);
+        const height = Math.sqrt(Math.max(0, firstDistance ** 2 - along ** 2));
+        const baseX = first.x + along * dx / distance;
+        const baseY = first.y + along * dy / distance;
+        positions.push(
+          [baseX + height * dy / distance, baseY - height * dx / distance],
+        );
+      }
+
+      positions.forEach(([x, y]) => {
+        candidate.x = x;
+        candidate.y = y;
+        if (bubbleOverlaps(candidate, placed)) return;
+        const score = bubblePackingScore(candidate, placed);
+        if (score < bestScore) {
+          bestScore = score;
+          bestPosition = [x, y];
+        }
+      });
+    });
+
+    if (!bestPosition) {
+      const center = bubbleCenterOfMass(placed);
+      const step = Math.max(candidate.radius * 0.55, 1);
+      for (let ring = 1; ring < 200 && !bestPosition; ring += 1) {
+        const searchRadius = ring * step;
+        for (let angleIndex = 0; angleIndex < 72; angleIndex += 1) {
+          const angle = angleIndex * Math.PI * 2 / 72;
+          candidate.x = center.x + Math.cos(angle) * searchRadius;
+          candidate.y = center.y + Math.sin(angle) * searchRadius;
+          if (bubbleOverlaps(candidate, placed)) continue;
+          const score = bubblePackingScore(candidate, placed);
+          if (score < bestScore) {
+            bestScore = score;
+            bestPosition = [candidate.x, candidate.y];
+          }
+        }
+      }
+    }
+
+    if (!bestPosition) throw new Error("Could not find a non-overlapping bubble position.");
+    [candidate.x, candidate.y] = bestPosition;
+  }
+}
+
+function placeBubbleTangent(first, second, candidate) {
+  const dx = second.x - first.x;
+  const dy = second.y - first.y;
+  const distanceSquared = dx * dx + dy * dy;
+  if (distanceSquared <= 1e-12) {
+    candidate.x = first.x + first.radius + candidate.radius;
+    candidate.y = first.y;
+    return;
+  }
+
+  const firstDistance = first.radius + candidate.radius;
+  const secondDistance = second.radius + candidate.radius;
+  const along = (firstDistance ** 2 + distanceSquared - secondDistance ** 2) / (2 * distanceSquared);
+  const height = Math.sqrt(Math.max(0, firstDistance ** 2 / distanceSquared - along ** 2));
+  candidate.x = first.x + along * dx - height * dy;
+  candidate.y = first.y + along * dy + height * dx;
+}
+
+function bubbleOverlaps(candidate, placed) {
+  return placed.some((other) => {
+    const minimumDistance = candidate.radius + other.radius - 1e-6;
+    const dx = candidate.x - other.x;
+    const dy = candidate.y - other.y;
+    return dx * dx + dy * dy < minimumDistance * minimumDistance;
+  });
+}
+
+function bubblePackingScore(candidate, placed) {
+  const center = bubbleCenterOfMass([...placed, candidate]);
+  return bubbleExtentFromCenter([...placed, candidate], center) ** 2;
+}
+
+function bubbleCenterOfMass(bubbles) {
+  const totalHours = bubbles.reduce((sum, bubble) => sum + bubble.hours, 0);
+  return {
+    x: bubbles.reduce((sum, bubble) => sum + bubble.x * bubble.hours, 0) / totalHours,
+    y: bubbles.reduce((sum, bubble) => sum + bubble.y * bubble.hours, 0) / totalHours,
+  };
+}
+
+function bubbleExtentFromCenter(bubbles, center) {
+  return bubbles.reduce((extent, bubble) => Math.max(
+    extent,
+    Math.hypot(bubble.x - center.x, bubble.y - center.y) + bubble.radius,
+  ), 0);
 }
 
 export function formatHours(value) {
@@ -151,10 +304,8 @@ export function formatPercent(value) {
 }
 
 function createSvg(container, viewBox, className, label) {
-  const svg = svgElement("svg", { viewBox, class: className, role: "img", "aria-label": label });
-  const title = svgElement("title");
-  title.textContent = label;
-  svg.append(title);
+  hideChartTooltip();
+  const svg = svgElement("svg", { viewBox, class: className, role: "group", "aria-label": label });
   container.replaceChildren(svg);
   return svg;
 }
@@ -163,12 +314,6 @@ function svgElement(name, attributes = {}) {
   const element = document.createElementNS(SVG_NS, name);
   Object.entries(attributes).forEach(([key, value]) => element.setAttribute(key, String(value)));
   return element;
-}
-
-function appendTitle(element, text) {
-  const title = svgElement("title");
-  title.textContent = text;
-  element.append(title);
 }
 
 function appendText(svg, x, y, text, className) {
@@ -186,6 +331,168 @@ function pieSegmentPath(cx, cy, radius, startAngle, endAngle) {
   return `M ${cx} ${cy} L ${startX} ${startY} A ${radius} ${radius} 0 ${largeArc} 1 ${endX} ${endY} Z`;
 }
 
-function truncate(value, maxLength) {
-  return value.length <= maxLength ? value : `${value.slice(0, Math.max(1, maxLength - 1))}…`;
+function wrapBubbleTitle(title, maxLength) {
+  const lines = [];
+  let current = "";
+  const shorten = (word) => word.length <= maxLength ? word : `${word.slice(0, maxLength - 1)}…`;
+
+  title.split(/\s+/).forEach((word) => {
+    const next = shorten(word);
+    if (current && `${current} ${next}`.length > maxLength) {
+      lines.push(current);
+      current = next;
+    } else {
+      current = current ? `${current} ${next}` : next;
+    }
+  });
+  if (current) lines.push(current);
+  if (lines.length > 2) {
+    lines.length = 2;
+    lines[1] = `${lines[1].slice(0, Math.max(1, maxLength - 1))}…`;
+  }
+  return lines;
+}
+
+let chartTooltip;
+let activeDataPoint;
+
+function makeInteractivePoint(element, game, share) {
+  const color = game.color ?? colorForTitle(game.title);
+  const details = `${game.title}: ${formatHours(game.hours)} hours, ${formatPercent(share)} of listed playtime`;
+  element.classList.add("chart-data-point");
+  element.dataset.gameTitle = game.title;
+  element.dataset.gameHours = String(game.hours);
+  element.dataset.gameShare = String(share);
+  element.dataset.gameColor = color;
+  element.setAttribute("role", "img");
+  element.setAttribute("tabindex", "-1");
+  element.setAttribute("aria-label", details);
+}
+
+function bindChartTooltip(svg) {
+  const tooltip = getChartTooltip();
+  const points = Array.from(svg.querySelectorAll(".chart-data-point"));
+  points.forEach((point, index) => { point.tabIndex = index === 0 ? 0 : -1; });
+  const pointFromTarget = (target) => target instanceof Element
+    ? target.closest(".chart-data-point")
+    : null;
+
+  svg.addEventListener("pointerover", (event) => {
+    const point = pointFromTarget(event.target);
+    if (point) showChartTooltip(point, tooltip, event.clientX, event.clientY);
+  });
+  svg.addEventListener("pointermove", (event) => {
+    if (activeDataPoint && svg.contains(activeDataPoint)) {
+      positionChartTooltip(tooltip, event.clientX, event.clientY);
+    }
+  });
+  svg.addEventListener("pointerout", (event) => {
+    if (pointFromTarget(event.relatedTarget)) return;
+    if (activeDataPoint !== document.activeElement) hideChartTooltip();
+  });
+  svg.addEventListener("focusin", (event) => {
+    const point = pointFromTarget(event.target);
+    if (!point) return;
+    const bounds = point.getBoundingClientRect();
+    showChartTooltip(point, tooltip, bounds.left + bounds.width / 2, bounds.top + bounds.height / 2);
+  });
+  svg.addEventListener("focusout", (event) => {
+    if (!svg.contains(event.relatedTarget)) hideChartTooltip();
+  });
+  svg.addEventListener("keydown", (event) => {
+    const point = pointFromTarget(event.target);
+    if (!point) return;
+    const index = points.indexOf(point);
+    let nextIndex;
+    if (event.key === "ArrowRight" || event.key === "ArrowDown") nextIndex = (index + 1) % points.length;
+    if (event.key === "ArrowLeft" || event.key === "ArrowUp") nextIndex = (index - 1 + points.length) % points.length;
+    if (event.key === "Home") nextIndex = 0;
+    if (event.key === "End") nextIndex = points.length - 1;
+    if (nextIndex === undefined || nextIndex === index) return;
+    event.preventDefault();
+    points[nextIndex].focus();
+  });
+}
+
+function getChartTooltip() {
+  if (chartTooltip) return chartTooltip;
+
+  chartTooltip = document.createElement("div");
+  chartTooltip.className = "chart-tooltip";
+  chartTooltip.hidden = true;
+  chartTooltip.setAttribute("role", "tooltip");
+  chartTooltip.setAttribute("aria-hidden", "true");
+
+  const eyebrow = document.createElement("span");
+  eyebrow.className = "chart-tooltip-eyebrow";
+  eyebrow.textContent = "GAME DETAILS";
+  const title = document.createElement("strong");
+  title.className = "chart-tooltip-title";
+  const stats = document.createElement("div");
+  stats.className = "chart-tooltip-stats";
+  const hours = createTooltipStat("PLAYTIME");
+  const share = createTooltipStat("SHARE");
+  stats.append(hours.row, share.row);
+  chartTooltip.append(eyebrow, title, stats);
+  chartTooltip._title = title;
+  chartTooltip._swatch = hours.swatch;
+  chartTooltip._hours = hours.value;
+  chartTooltip._share = share.value;
+  document.body.append(chartTooltip);
+  return chartTooltip;
+}
+
+function createTooltipStat(labelText) {
+  const row = document.createElement("div");
+  row.className = "chart-tooltip-stat";
+  const label = document.createElement("span");
+  label.className = "chart-tooltip-label";
+  label.textContent = labelText;
+  const value = document.createElement("strong");
+  row.append(label, value);
+  if (labelText === "PLAYTIME") {
+    const swatch = document.createElement("i");
+    swatch.className = "chart-tooltip-swatch";
+    row.prepend(swatch);
+    return { row, value, swatch };
+  }
+  return { row, value };
+}
+
+function showChartTooltip(point, tooltip, x, y) {
+  if (activeDataPoint !== point) {
+    activeDataPoint?.classList.remove("is-active");
+    activeDataPoint = point;
+    activeDataPoint.classList.add("is-active");
+  }
+
+  tooltip._title.textContent = point.dataset.gameTitle;
+  tooltip._hours.textContent = `${formatHours(Number(point.dataset.gameHours))} h`;
+  tooltip._share.textContent = formatPercent(Number(point.dataset.gameShare));
+  tooltip._swatch.style.backgroundColor = point.dataset.gameColor;
+  tooltip.hidden = false;
+  tooltip.setAttribute("aria-hidden", "false");
+  positionChartTooltip(tooltip, x, y);
+}
+
+function positionChartTooltip(tooltip, x, y) {
+  const margin = 10;
+  const offset = 14;
+  const bounds = tooltip.getBoundingClientRect();
+  let left = x + offset;
+  let top = y + offset;
+  if (left + bounds.width > window.innerWidth - margin) left = x - bounds.width - offset;
+  if (top + bounds.height > window.innerHeight - margin) top = y - bounds.height - offset;
+  left = Math.max(margin, Math.min(left, window.innerWidth - bounds.width - margin));
+  top = Math.max(margin, Math.min(top, window.innerHeight - bounds.height - margin));
+  tooltip.style.left = `${left}px`;
+  tooltip.style.top = `${top}px`;
+}
+
+function hideChartTooltip() {
+  activeDataPoint?.classList.remove("is-active");
+  activeDataPoint = null;
+  if (!chartTooltip) return;
+  chartTooltip.hidden = true;
+  chartTooltip.setAttribute("aria-hidden", "true");
 }

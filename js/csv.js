@@ -7,6 +7,8 @@ const HOURS_HEADERS = new Set([
 ]);
 
 const DELIMITERS = [",", ";", "\t", "|"];
+export const HOUR_DISTRIBUTION_RATIO_BASELINE = 0.1;
+const EXPONENTIAL_SCALE_STRENGTH = 2;
 
 function normalizedHeader(value) {
   return value.toLocaleLowerCase().replace(/[^a-z0-9]/g, "");
@@ -172,7 +174,7 @@ export function parsePlaytimeCsv(sourceText) {
   return { games, csvTotal };
 }
 
-export function calculateSimilarityScore(games) {
+export function calculateHourDistributionRatio(games) {
   const positiveHours = games.map((game) => game.hours).filter((hours) => hours > 0);
   if (positiveHours.length <= 1) return 1;
 
@@ -180,4 +182,19 @@ export function calculateSimilarityScore(games) {
   const concentration = positiveHours.reduce((sum, hours) => sum + (hours / total) ** 2, 0);
   const evenSplit = 1 / positiveHours.length;
   return Math.min(1, Math.max(0, (concentration - evenSplit) / (1 - evenSplit)));
+}
+
+/** Map the hour distribution ratio onto a 0–100 exponential scale with 0.1 at its midpoint. */
+export function hourDistributionRatioScalePosition(ratio) {
+  const boundedRatio = Math.min(1, Math.max(0, ratio));
+  const lowerHalf = (value) => (
+    Math.expm1(EXPONENTIAL_SCALE_STRENGTH * value) / Math.expm1(EXPONENTIAL_SCALE_STRENGTH)
+  );
+
+  if (boundedRatio <= HOUR_DISTRIBUTION_RATIO_BASELINE) {
+    return 50 * lowerHalf(boundedRatio / HOUR_DISTRIBUTION_RATIO_BASELINE);
+  }
+  return 50 + 50 * lowerHalf(
+    (boundedRatio - HOUR_DISTRIBUTION_RATIO_BASELINE) / (1 - HOUR_DISTRIBUTION_RATIO_BASELINE),
+  );
 }
