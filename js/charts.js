@@ -40,16 +40,18 @@ export function colorForTitle(title) {
 
 export function renderBarChart(container, dataset, options = {}) {
   const { maxTotalHours = dataset.csvTotal, showLabels = false, _connectionPass = false } = options;
-  const svg = createSvg(container, "0 0 900 200", "bar-chart", `${dataset.displayName}: playtime bar chart`);
+  const svg = createSvg(container, showLabels ? "0 0 900 280" : "0 0 900 100", "bar-chart",
+    `${dataset.displayName}: playtime bar chart`);
   const screenScale = getSvgScreenScale(svg);
   const scaleTotal = Math.max(maxTotalHours, dataset.csvTotal, 1);
   const barX = 12;
-  const barWidth = 770;
+  const barWidth = 876;
   const barHeight = 24;
-  const y = 88;
+  const y = showLabels ? 128 : 55;
 
   const track = svgElement("rect", { x: barX, y, width: barWidth, height: barHeight, class: "bar-outline" });
   svg.append(track);
+  svg.setAttribute("preserveAspectRatio", "none");
 
   let cursor = 0;
   const segments = [];
@@ -89,19 +91,11 @@ export function renderBarChart(container, dataset, options = {}) {
     const labels = [];
     const candidates = selectBarLabelCandidates(segments)
       .sort((left, right) => left.centerX - right.centerX);
+    const labelAngle = 35;
     for (const [index, segment] of candidates.entries()) {
       const above = index % 2 === 0;
-      const cascade = Math.floor(index / 2);
       const labelGap = MINIMUM_CHART_FONT_SIZE * 1.2 / screenScale.y;
-      const cascadeGap = MINIMUM_CHART_FONT_SIZE * 1.4 / screenScale.y;
-      const labelY = above
-        ? y - labelGap - cascade * cascadeGap
-        : y + barHeight + labelGap + cascade * cascadeGap;
-      const titleWidth = Array.from(segment.game.title).length * MINIMUM_CHART_FONT_SIZE * 0.6;
-      const projectedWidth = titleWidth * Math.cos(Math.PI / 180 * 25) / screenScale.x;
-      const projectedHeight = titleWidth * Math.sin(Math.PI / 180 * 25) / screenScale.y;
-      if (above && (segment.centerX + projectedWidth > 892 || labelY - projectedHeight < 4)) break;
-      if (!above && (segment.centerX - projectedWidth < 8 || labelY + projectedHeight > 196)) break;
+      const labelY = above ? y - labelGap : y + barHeight + labelGap;
       leaders.push(svgElement("line", {
         x1: segment.centerX,
         x2: segment.centerX,
@@ -116,7 +110,7 @@ export function renderBarChart(container, dataset, options = {}) {
         "font-size": MINIMUM_CHART_FONT_SIZE,
         class: "bar-game-label",
       });
-      registerScreenSizedText(label, segment.centerX, labelY, -25);
+      registerScreenSizedText(label, segment.centerX, labelY, -labelAngle);
       label.textContent = segment.game.title;
       labels.push(label);
     }
@@ -133,15 +127,15 @@ export function renderBarChart(container, dataset, options = {}) {
     class: "bar-total-tick",
   });
   svg.append(totalTick);
-  appendText(svg, 892, y + 16, `${formatHours(dataset.csvTotal)} h`, "row-total", "end");
+  appendText(svg, 888, y - 18, `${formatHours(dataset.csvTotal)} h`, "row-total", "end");
   observeScreenSizedText(svg, _connectionPass ? null : () => renderBarChart(
     container, dataset, { ...options, _connectionPass: true },
   ));
   bindChartTooltip(svg);
 }
 
-/** Choose the largest segments in order and stop once segments are too small to call out. */
-export function selectBarLabelCandidates(segments, limit = 8) {
+/** Choose up to 25 of the largest segments, stopping once they are too small to call out. */
+export function selectBarLabelCandidates(segments, limit = 25) {
   if (limit <= 0) return [];
   const largestFirst = [...segments]
     .sort((left, right) => right.width - left.width);
@@ -593,9 +587,9 @@ function renderOutsidePieLabels(svg, labels, cx, cy, radius) {
     const firstBaseline = (paddingPixels + MINIMUM_CHART_FONT_SIZE) / screenScale.y;
     const lastBaseline = (viewHeight * screenScale.y - paddingPixels) / screenScale.y;
     const rowStep = rowStepPixels / screenScale.y;
-    const centeredItems = centerPieLabelRows(visibleItems, cy, firstBaseline, lastBaseline, rowStep);
+    const spacedItems = spacePieLabelRows(visibleItems, firstBaseline, lastBaseline, rowStep);
 
-    centeredItems.forEach((item) => {
+    spacedItems.forEach((item) => {
       const direction = side === "right" ? 1 : -1;
       const labelX = cx + direction * (radius + 18);
       const availableLabelWidth = side === "right" ? viewWidth - 4 - labelX : labelX - 4;
@@ -604,8 +598,11 @@ function renderOutsidePieLabels(svg, labels, cx, cy, radius) {
       const maxLabelLength = Math.min(50, Math.max(1, Math.floor(availableLabelWidthPixels / (labelFontSize * 0.6))));
       const edgeX = cx + Math.cos(item.midAngle) * (radius - 2);
       const edgeY = cy + Math.sin(item.midAngle) * (radius - 2);
+      const outerX = cx + Math.cos(item.midAngle) * (radius + 12);
+      const outerY = cy + Math.sin(item.midAngle) * (radius + 12);
+      const routeX = labelX - direction * 8;
       const connector = svgElement("polyline", {
-        points: `${edgeX},${edgeY} ${labelX - direction * 8},${item.y} ${labelX},${item.y}`,
+        points: `${edgeX},${edgeY} ${outerX},${outerY} ${routeX},${outerY} ${routeX},${item.y} ${labelX},${item.y}`,
         fill: "none",
         class: "pie-label-connector",
       });
@@ -635,6 +632,27 @@ export function centerPieLabelRows(labels, centerY, firstBaseline, lastBaseline,
   const groupHeight = (labels.length - 1) * step;
   const firstY = Math.max(firstBaseline, Math.min(centerY - groupHeight / 2, lastBaseline - groupHeight));
   return labels.map((label, index) => ({ ...label, y: firstY + index * step }));
+}
+
+/** Keep pie labels close to their slice positions, separating only rows that would overlap. */
+export function spacePieLabelRows(labels, firstBaseline, lastBaseline, preferredRowStep) {
+  if (labels.length === 0) return [];
+  const ordered = [...labels].sort((left, right) => left.targetY - right.targetY);
+  const availableHeight = Math.max(0, lastBaseline - firstBaseline);
+  const rowStep = ordered.length > 1
+    ? Math.min(preferredRowStep, availableHeight / (ordered.length - 1))
+    : 0;
+  const rows = [];
+
+  ordered.forEach((label, index) => {
+    const desiredY = Math.max(firstBaseline, Math.min(label.targetY, lastBaseline));
+    const minimumY = index === 0 ? firstBaseline : rows[index - 1].y + rowStep;
+    rows.push({ ...label, y: Math.max(desiredY, minimumY) });
+  });
+
+  const overflow = rows.at(-1).y - lastBaseline;
+  if (overflow > 0) rows.forEach((row) => { row.y -= overflow; });
+  return rows;
 }
 
 export function truncatePieTitle(title, maxLength = 50) {

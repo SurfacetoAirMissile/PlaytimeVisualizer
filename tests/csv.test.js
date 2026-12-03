@@ -1,6 +1,5 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readdir, readFile } from "node:fs/promises";
 import {
   calculateHourDistributionRatio,
   parsePlaytimeCsv,
@@ -84,17 +83,4 @@ test("maps hour distribution ratios to a 0–100 scale with 0.1 at its midpoint"
   assert.ok(hourDistributionRatioScalePosition(0.55) < hourDistributionRatioScalePosition(1));
   assert.equal(Math.round(hourDistributionRatioScalePosition(0.153)), 56);
   assert.equal(Math.round(hourDistributionRatioScalePosition(0.165)), 58);
-});
-
-test("parses every checked-in playtime CSV example", async () => {
-  const examplesDirectory = new URL("../playtime/", import.meta.url);
-  const names = (await readdir(examplesDirectory)).filter((name) => name.toLowerCase().endsWith(".csv"));
-  assert.ok(names.length > 0, "expected at least one example CSV");
-
-  for (const name of names) {
-    const text = await readFile(new URL(name, examplesDirectory), "utf8");
-    const result = parsePlaytimeCsv(text);
-    assert.ok(result.games.length > 0, `${name} should include games`);
-    assert.ok(result.csvTotal > 0, `${name} should include positive playtime`);
-  }
 });

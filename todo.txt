@@ -1,0 +1,4 @@
+- as you scroll through each type of graph the show text setting should be frozen under the display limit panel so you can turn it on and off while viewing the graphs.
+- for the bar graphs, each panel should be really vertially short with the show labels setting off, so that they can all group together on the screen on desktop easily. If the show text button is ticked, the panels should animate to slowly become taller to make way for the text labels, which only appear when the animation finishes.
+- the bar graphs should fill to the an even length of the panel, instead of stopping short of the right side to make room for the hour count. Instead the hour count should show right justified just above the bar.
+- the text label leaders for pie charts still doesn't look quite right, they should be spaced out so that the leaders dont stretch across the circle, and only group together tightly if the lack of space requires it.

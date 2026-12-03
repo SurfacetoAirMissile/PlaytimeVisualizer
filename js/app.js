@@ -122,6 +122,7 @@ let selectedSourceKeys = null;
 let selectedGameKey = COMBINED_COMPARISON_KEY;
 let activeGameOptionIndex = 0;
 let pendingLimitRenderFrame = null;
+let latestDatasetRenderRequest = 0;
 
 initializeTheme();
 themeSelect.addEventListener("change", () => {
@@ -329,7 +330,10 @@ displayLimitModeInput.addEventListener("change", () => {
 
 Object.entries(chartLabelToggles).forEach(([kind, toggle]) => {
   toggle.addEventListener("change", () => {
-    void renderDatasets({ limitOnly: true });
+    void renderDatasets({
+      limitOnly: true,
+      animateBarLabels: kind === "bar" && toggle.checked,
+    });
   });
 });
 
@@ -911,12 +915,14 @@ function discardReviewItem(id) {
   pendingImports = pendingImports.filter((candidate) => candidate.id !== id);
 }
 
-async function renderDatasets({ limitOnly = false } = {}) {
+async function renderDatasets({ limitOnly = false, animateBarLabels = false } = {}) {
+  const renderRequest = ++latestDatasetRenderRequest;
   if (!limitOnly && pendingLimitRenderFrame !== null) {
     window.cancelAnimationFrame(pendingLimitRenderFrame);
     pendingLimitRenderFrame = null;
   }
   const datasets = await getActiveDatasets();
+  if (renderRequest !== latestDatasetRenderRequest) return;
   const openBreakdownIds = new Set(Array.from(
     gameBreakdowns.querySelectorAll("details[open][data-dataset-id]"),
     (details) => details.dataset.datasetId,
@@ -1039,6 +1045,7 @@ async function renderDatasets({ limitOnly = false } = {}) {
     chartDisplays.bar.append(renderChartDisplay(displayDataset, "bar", renderBarChart, {
       maxTotalHours: maxCsvTotal,
       showLabels: chartLabelToggles.bar.checked,
+      animateLabels: animateBarLabels,
     }));
     chartDisplays.pie.append(renderChartDisplay(displayDataset, "pie", renderPieChart, {
       showLabels: chartLabelToggles.pie.checked,
@@ -1062,6 +1069,9 @@ async function renderDatasets({ limitOnly = false } = {}) {
   displayList.replaceChildren(displays);
   Object.entries(chartDisplays).forEach(([kind, fragment]) => chartDisplayLists[kind].replaceChildren(fragment));
   gameBreakdowns.replaceChildren(breakdowns);
+  Object.values(chartDisplayLists).forEach((container) => {
+    container.querySelectorAll(".display-chart-panel").forEach((figure) => figure._renderChart?.());
+  });
   datasetCount.textContent = String(datasets.length);
   datasetsSection.hidden = datasets.length === 0;
   emptyState.hidden = datasets.length > 0;
@@ -1709,8 +1719,39 @@ function renderChartDisplay(dataset, kind, renderChart, chartOptions = {}) {
   } else {
     footer.append(datasetShare, gameCount);
   }
-  figure.append(caption, content, footer);
-  renderChart(content, dataset, chartOptions);
+  figure.append(caption);
+  if (kind === "bar") figure.append(footer, content);
+  else figure.append(content, footer);
+  const animateLabelExpansion = kind === "bar"
+    && chartOptions.showLabels
+    && chartOptions.animateLabels;
+  if (kind === "bar" && chartOptions.showLabels) {
+    figure.classList.add(animateLabelExpansion ? "is-label-transitioning" : "is-label-expanded");
+  }
+  figure._renderChart = () => {
+    renderChart(content, dataset, chartOptions);
+    if (!animateLabelExpansion) return;
+
+    let labelsRevealed = false;
+    const revealLabels = () => {
+      if (labelsRevealed) return;
+      labelsRevealed = true;
+      if (figure.isConnected) renderChart(content, dataset, chartOptions);
+      figure.classList.remove("is-label-transitioning");
+    };
+    content.addEventListener("transitionend", (event) => {
+      if (event.target === content && event.propertyName === "height") revealLabels();
+    });
+    window.requestAnimationFrame(() => {
+      if (!figure.isConnected) return;
+      window.requestAnimationFrame(() => {
+        if (!figure.isConnected) return;
+        figure.classList.add("is-label-expanded");
+        const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+        window.setTimeout(revealLabels, reducedMotion ? 30 : 560);
+      });
+    });
+  };
   return figure;
 }
 

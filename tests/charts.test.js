@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { centerPieLabelRows, colorForTitle, createBubbleLayout, createBubbleScene, fitBubbleTitle, MINIMUM_CHART_FONT_SIZE, selectBarLabelCandidates, selectSameColorSeparatorBoundaries, truncatePieTitle } from "../js/charts.js";
+import { centerPieLabelRows, colorForTitle, createBubbleLayout, createBubbleScene, fitBubbleTitle, MINIMUM_CHART_FONT_SIZE, selectBarLabelCandidates, selectSameColorSeparatorBoundaries, spacePieLabelRows, truncatePieTitle } from "../js/charts.js";
 
 test("Jakobs chart colors stay in its wood, silver, and brass palette", () => {
   const originalDocument = globalThis.document;
@@ -57,13 +57,13 @@ test("bar labels prioritize large segments and can extend beyond their own segme
   ]);
 });
 
-test("bar labels cap the number shown and stop at very small segments", () => {
+test("bar labels show up to 25 candidates and stop at very small segments", () => {
   const segments = [
-    ...Array.from({ length: 10 }, (_, index) => ({ game: { title: `Game ${index}` }, width: 40 - index })),
+    ...Array.from({ length: 30 }, (_, index) => ({ game: { title: `Game ${index}` }, width: 40 - index })),
   ];
 
-  assert.equal(selectBarLabelCandidates(segments).length, 8);
-  assert.equal(selectBarLabelCandidates(segments, 20).length, 10);
+  assert.equal(selectBarLabelCandidates(segments).length, 25);
+  assert.equal(selectBarLabelCandidates(segments, 30).length, 27);
   assert.deepEqual(selectBarLabelCandidates([
     { game: { title: "Large" }, width: 45 },
     { game: { title: "Too small" }, width: 13 },
@@ -120,6 +120,21 @@ test("pie leader-label groups stay within the chart and shrink row spacing when 
   assert.equal(rows[0].y, 10);
   assert.equal(rows.at(-1).y, 90);
   assert.ok(rows.every((row, index) => index === 0 || row.y > rows[index - 1].y));
+});
+
+test("pie leader labels stay close to their slice positions when space allows", () => {
+  const labels = [{ targetY: 40 }, { targetY: 100 }, { targetY: 200 }];
+
+  assert.deepEqual(spacePieLabelRows(labels, 20, 380, 18).map(({ y }) => y), [40, 100, 200]);
+});
+
+test("pie leader labels separate overlaps and compress only when the chart is crowded", () => {
+  const labels = [{ targetY: 50 }, { targetY: 52 }, { targetY: 54 }];
+  const spaced = spacePieLabelRows(labels, 20, 380, 18);
+  const crowded = spacePieLabelRows(labels, 20, 52, 18);
+
+  assert.deepEqual(spaced.map(({ y }) => y), [50, 68, 86]);
+  assert.deepEqual(crowded.map(({ y }) => y), [20, 36, 52]);
 });
 
 test("bubble labels either fit at the 12px minimum or are omitted", () => {
