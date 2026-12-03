@@ -96,7 +96,7 @@ test("scenes share one box sized by the busiest dataset", () => {
   const sparse = busy.slice(0, 4);
   const scene = packBubbleScene([busy, sparse], 1.5);
 
-  assert.equal(scene.width / scene.height, 1.5);
+  assert.ok(Math.abs(scene.width / scene.height - 1.5) < 1e-9);
   assert.equal(scene.height, Math.max(packCirclesInAspect(busy, 1.5).height, packCirclesInAspect(sparse, 1.5).height));
   [busy, sparse].forEach((radii, index) => {
     assertValidPacking(radii, {

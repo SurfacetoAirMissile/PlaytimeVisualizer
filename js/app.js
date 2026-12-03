@@ -1703,7 +1703,12 @@ function renderChartDisplay(dataset, kind, renderChart, chartOptions = {}) {
   const gameCountLabel = document.createElement("small");
   gameCountLabel.textContent = "GAMES SHOWN";
   gameCount.append(gameCountValue, gameCountLabel);
-  footer.append(datasetShare, gameCount);
+  if (kind === "pie") {
+    caption.append(datasetShare);
+    footer.append(gameCount);
+  } else {
+    footer.append(datasetShare, gameCount);
+  }
   figure.append(caption, content, footer);
   renderChart(content, dataset, chartOptions);
   return figure;

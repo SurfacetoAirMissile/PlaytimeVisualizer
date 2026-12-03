@@ -57,18 +57,31 @@ export function renderBarChart(container, dataset, options = {}) {
     const segmentWidth = (game.hours / scaleTotal) * barWidth;
     if (segmentWidth > 0) {
       const segmentX = barX + cursor;
+      const color = colorForTitle(game.title);
+      const share = dataset.csvTotal > 0 ? game.hours / dataset.csvTotal : 0;
       const rect = svgElement("rect", {
         x: segmentX,
         y,
         width: segmentWidth,
         height: barHeight,
-        fill: colorForTitle(game.title),
+        fill: color,
       });
-      makeInteractivePoint(rect, game, game.hours / dataset.csvTotal);
+      makeInteractivePoint(rect, game, share);
       svg.append(rect);
-      segments.push({ game, centerX: segmentX + segmentWidth / 2, width: segmentWidth });
+      segments.push({
+        game,
+        color,
+        share,
+        endX: segmentX + segmentWidth,
+        centerX: segmentX + segmentWidth / 2,
+        width: segmentWidth,
+      });
     }
     cursor += segmentWidth;
+  });
+
+  selectSameColorSeparatorBoundaries(segments).forEach((index) => {
+    appendChartSeparator(svg, segments[index].endX, y, segments[index].endX, y + barHeight);
   });
 
   if (showLabels) {
@@ -141,6 +154,22 @@ export function selectBarLabelCandidates(segments, limit = 8) {
   return selected;
 }
 
+/** Return boundaries between adjacent same-color points whose shares are both above 0.5%. */
+export function selectSameColorSeparatorBoundaries(segments, circular = false) {
+  if (segments.length < 2) return [];
+  const boundaryCount = circular ? segments.length : segments.length - 1;
+  const boundaries = [];
+  for (let index = 0; index < boundaryCount; index += 1) {
+    const nextIndex = (index + 1) % segments.length;
+    const current = segments[index];
+    const next = segments[nextIndex];
+    if (current.color === next.color && current.share > 0.005 && next.share > 0.005) {
+      boundaries.push(index);
+    }
+  }
+  return boundaries;
+}
+
 export function renderPieChart(container, dataset, options = {}) {
   const { showLabels = false, _connectionPass = false } = options;
   const svg = createSvg(container, "0 0 800 500", "pie-chart",
@@ -148,20 +177,22 @@ export function renderPieChart(container, dataset, options = {}) {
   const cx = 400;
   const cy = 230;
   const radius = 170;
-  const segments = dataset.games
+  const positiveSegments = dataset.games
     .filter((game) => game.hours > 0)
     .map((game) => ({ ...game, color: colorForTitle(game.title) }));
 
-  const total = segments.reduce((sum, segment) => sum + segment.hours, 0);
+  const total = positiveSegments.reduce((sum, segment) => sum + segment.hours, 0);
+  const segments = positiveSegments.map((segment) => ({
+    ...segment,
+    share: segment.hours / total,
+  }));
   if (segments.length === 1) {
     const circle = svgElement("circle", { cx, cy, r: radius, fill: segments[0].color, stroke: "var(--surface)", "stroke-width": 1 });
-    makeInteractivePoint(circle, segments[0], segments[0].hours / total);
+    makeInteractivePoint(circle, segments[0], segments[0].share);
     svg.append(circle);
     if (showLabels) {
-      const insideLabels = [];
       const outsideLabels = [];
-      appendPieLabel(svg, segments[0], 1, -Math.PI / 2, Math.PI * 1.5, cx, cy, radius, outsideLabels, insideLabels);
-      insideLabels.forEach((label) => svg.append(label));
+      appendPieLabel(segments[0], 1, -Math.PI, Math.PI, cx, cy, radius, outsideLabels);
       renderOutsidePieLabels(svg, outsideLabels, cx, cy, radius);
     }
     observeScreenSizedText(svg, _connectionPass ? null : () => renderPieChart(
@@ -173,22 +204,22 @@ export function renderPieChart(container, dataset, options = {}) {
 
   let angle = -Math.PI / 2;
   const outsideLabels = [];
-  const insideLabels = [];
-  segments.forEach((segment) => {
-    const nextAngle = angle + (segment.hours / total) * Math.PI * 2;
+  const separatorIndexes = new Set(selectSameColorSeparatorBoundaries(segments, true));
+  const separatorAngles = [];
+  segments.forEach((segment, index) => {
+    const nextAngle = angle + segment.share * Math.PI * 2;
     const path = svgElement("path", {
       d: pieSegmentPath(cx, cy, radius, angle, nextAngle),
       fill: segment.color,
     });
-    makeInteractivePoint(path, segment, segment.hours / total);
+    makeInteractivePoint(path, segment, segment.share);
     svg.append(path);
-    if (showLabels) appendPieLabel(svg, segment, segment.hours / total, angle, nextAngle, cx, cy, radius, outsideLabels, insideLabels);
+    if (showLabels) appendPieLabel(segment, segment.share, angle, nextAngle, cx, cy, radius, outsideLabels);
+    if (separatorIndexes.has(index)) separatorAngles.push(nextAngle);
     angle = nextAngle;
   });
-  if (showLabels) {
-    insideLabels.forEach((label) => svg.append(label));
-    renderOutsidePieLabels(svg, outsideLabels, cx, cy, radius);
-  }
+  appendPieSeparators(svg, separatorAngles, cx, cy, radius);
+  if (showLabels) renderOutsidePieLabels(svg, outsideLabels, cx, cy, radius);
   observeScreenSizedText(svg, _connectionPass ? null : () => renderPieChart(
     container, dataset, { ...options, _connectionPass: true },
   ));
@@ -239,38 +270,46 @@ function renderDatasetPie(container, segments, accessibleLabel) {
     container.replaceChildren(empty);
     return;
   }
+  const normalizedSegments = positiveSegments.map((segment) => ({
+    ...segment,
+    share: segment.hours / total,
+  }));
 
   const svg = createSvg(container, "0 0 240 240", "pie-chart comparison-pie-chart",
     accessibleLabel);
   const cx = 120;
   const cy = 120;
   const radius = 106;
-  if (positiveSegments.length === 1) {
+  if (normalizedSegments.length === 1) {
     const circle = svgElement("circle", {
       cx,
       cy,
       r: radius,
-      fill: positiveSegments[0].color,
+      fill: normalizedSegments[0].color,
       stroke: "var(--surface)",
       "stroke-width": 1,
     });
-    makeInteractivePoint(circle, positiveSegments[0], positiveSegments[0].hours / total);
+    makeInteractivePoint(circle, normalizedSegments[0], normalizedSegments[0].share);
     svg.append(circle);
     bindChartTooltip(svg);
     return;
   }
 
   let angle = -Math.PI / 2;
-  positiveSegments.forEach((segment) => {
-    const nextAngle = angle + (segment.hours / total) * Math.PI * 2;
+  const separatorIndexes = new Set(selectSameColorSeparatorBoundaries(normalizedSegments, true));
+  const separatorAngles = [];
+  normalizedSegments.forEach((segment, index) => {
+    const nextAngle = angle + segment.share * Math.PI * 2;
     const path = svgElement("path", {
       d: pieSegmentPath(cx, cy, radius, angle, nextAngle),
       fill: segment.color,
     });
-    makeInteractivePoint(path, segment, segment.hours / total);
+    makeInteractivePoint(path, segment, segment.share);
     svg.append(path);
+    if (separatorIndexes.has(index)) separatorAngles.push(nextAngle);
     angle = nextAngle;
   });
+  appendPieSeparators(svg, separatorAngles, cx, cy, radius);
   bindChartTooltip(svg);
 }
 
@@ -505,44 +544,33 @@ function pieSegmentPath(cx, cy, radius, startAngle, endAngle) {
   return `M ${cx} ${cy} L ${startX} ${startY} A ${radius} ${radius} 0 ${largeArc} 1 ${endX} ${endY} Z`;
 }
 
-function appendPieLabel(svg, segment, share, startAngle, endAngle, cx, cy, radius, outsideLabels, insideLabels = []) {
+function appendChartSeparator(svg, x1, y1, x2, y2) {
+  svg.append(svgElement("line", {
+    x1,
+    y1,
+    x2,
+    y2,
+    class: "chart-segment-separator",
+    "aria-hidden": "true",
+  }));
+}
+
+function appendPieSeparators(svg, angles, cx, cy, radius) {
+  angles.forEach((angle) => {
+    appendChartSeparator(
+      svg,
+      cx,
+      cy,
+      cx + Math.cos(angle) * radius,
+      cy + Math.sin(angle) * radius,
+    );
+  });
+}
+
+function appendPieLabel(segment, share, startAngle, endAngle, cx, cy, radius, outsideLabels) {
   if (share < 0.01) return;
   const span = endAngle - startAngle;
   const midAngle = startAngle + span / 2;
-  const labelRadius = radius * 0.58;
-  const screenScale = getSvgScreenScale(svg);
-  const availableWidth = span >= Math.PI * 2 - 1e-6
-    ? labelRadius * 2
-    : 2 * labelRadius * Math.sin(Math.min(span / 2, Math.PI / 2));
-  const innerFontSize = MINIMUM_CHART_FONT_SIZE;
-  const availableWidthPixels = availableWidth * screenScale.x;
-  const innerMaxLength = Math.floor(availableWidthPixels / (innerFontSize * 0.56));
-  const innerTitle = truncatePieTitle(segment.title, Math.min(50, innerMaxLength));
-  const innerCanFit = share > 0.05
-    && innerMaxLength >= 4
-    && innerFontSize * 1.15 <= radius * 0.72 * screenScale.y;
-
-  if (innerCanFit) {
-    const x = cx + Math.cos(midAngle) * labelRadius;
-    const y = cy + Math.sin(midAngle) * labelRadius;
-    const baseline = y - (innerFontSize * 1.15) / 2;
-    const label = svgElement("text", {
-      x,
-      y: baseline,
-      "text-anchor": "middle",
-      "font-size": innerFontSize,
-      class: "pie-segment-label",
-    });
-    label.setAttribute("data-fit-width", availableWidth);
-    label.setAttribute("data-fit-width-pixels", innerTitle.length * innerFontSize * 0.56);
-    label.setAttribute("data-fit-height", radius * 0.72);
-    label.setAttribute("data-fit-height-pixels", innerFontSize * 1.15);
-    registerScreenSizedText(label, x, baseline);
-    label.append(createPieLabelLine(innerTitle, x, baseline));
-    insideLabels.push(label);
-    return;
-  }
-
   outsideLabels.push({ title: segment.title, share, midAngle, targetY: cy + Math.sin(midAngle) * (radius + 22) });
 }
 
@@ -565,14 +593,9 @@ function renderOutsidePieLabels(svg, labels, cx, cy, radius) {
     const firstBaseline = (paddingPixels + MINIMUM_CHART_FONT_SIZE) / screenScale.y;
     const lastBaseline = (viewHeight * screenScale.y - paddingPixels) / screenScale.y;
     const rowStep = rowStepPixels / screenScale.y;
-    let nextBaseline = firstBaseline;
-    visibleItems.forEach((item, index) => {
-      const maxBaseline = lastBaseline - (visibleItems.length - index - 1) * rowStep;
-      item.y = Math.max(nextBaseline, Math.min(item.targetY, maxBaseline));
-      nextBaseline = item.y + rowStep;
-    });
+    const centeredItems = centerPieLabelRows(visibleItems, cy, firstBaseline, lastBaseline, rowStep);
 
-    visibleItems.forEach((item) => {
+    centeredItems.forEach((item) => {
       const direction = side === "right" ? 1 : -1;
       const labelX = cx + direction * (radius + 18);
       const availableLabelWidth = side === "right" ? viewWidth - 4 - labelX : labelX - 4;
@@ -603,6 +626,15 @@ function renderOutsidePieLabels(svg, labels, cx, cy, radius) {
       svg.append(connector, label);
     });
   });
+}
+
+export function centerPieLabelRows(labels, centerY, firstBaseline, lastBaseline, rowStep) {
+  if (labels.length === 0) return [];
+  const maxStep = labels.length > 1 ? (lastBaseline - firstBaseline) / (labels.length - 1) : rowStep;
+  const step = Math.min(rowStep, maxStep);
+  const groupHeight = (labels.length - 1) * step;
+  const firstY = Math.max(firstBaseline, Math.min(centerY - groupHeight / 2, lastBaseline - groupHeight));
+  return labels.map((label, index) => ({ ...label, y: firstY + index * step }));
 }
 
 export function truncatePieTitle(title, maxLength = 50) {

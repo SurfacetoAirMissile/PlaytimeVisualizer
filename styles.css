@@ -622,6 +622,12 @@ h1, h2, h3, p { margin-top: 0; }
 .display-chart-panel figcaption { display: flex; align-items: baseline; justify-content: center; gap: 5px; overflow: hidden; margin-bottom: 10px; color: var(--text-soft); font-size: 12px; font-weight: 600; text-align: center; white-space: nowrap; }
 .chart-caption-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .chart-caption-share { flex: 0 0 auto; color: var(--text-faint); font-size: 12px; font-weight: 400; }
+.display-chart-panel-pie figcaption { align-items: center; justify-content: space-between; gap: 12px; overflow: visible; text-align: left; }
+.display-chart-panel-pie .chart-caption-name { flex: 1 1 auto; }
+.display-chart-panel-pie .chart-summary-share { flex: 0 0 auto; align-items: flex-end; text-align: right; }
+.display-chart-panel-pie .chart-summary-share strong { font-size: 28px; line-height: 1; }
+.display-chart-panel-pie .chart-summary-share small { font-size: 12px; }
+.display-chart-panel-pie .chart-summary { justify-content: flex-end; }
 .chart-content { min-height: 56px; display: flex; align-items: center; justify-content: center; overflow: hidden; }
 .chart-summary { position: absolute; z-index: 2; right: 15px; bottom: 11px; left: 15px; display: flex; align-items: end; justify-content: space-between; gap: 12px; pointer-events: none; }
 .chart-summary-metric { min-width: 0; display: flex; flex-direction: column; gap: 0; text-shadow: 0 1px 8px var(--page); }
@@ -644,6 +650,7 @@ h1, h2, h3, p { margin-top: 0; }
 .bar-chart { max-width: none; }
 .bar-chart .bar-game-label { fill: var(--text-soft); font-family: var(--mono); font-weight: 600; paint-order: stroke; stroke: var(--chart-background); stroke-width: 1px; pointer-events: none; }
 .bar-chart .bar-label-leader { stroke: var(--text-faint); stroke-width: 1px; pointer-events: none; }
+.chart-segment-separator { fill: none; stroke: var(--chart-separator, var(--surface)); stroke-width: 1.15px; stroke-linecap: butt; vector-effect: non-scaling-stroke; pointer-events: none; }
 .display-chart-panel-bar .chart-summary { position: static; right: auto; bottom: auto; left: auto; margin-top: 4px; }
 .display-chart-panel-bar .chart-summary-metric strong { font-size: 20px; line-height: 1; }
 .display-chart-panel-bar .chart-summary-metric small { font-size: 12px; }
@@ -669,8 +676,6 @@ h1, h2, h3, p { margin-top: 0; }
 .chart-tooltip-source strong { overflow-wrap: anywhere; }
 
 @container (max-width: 480px) {
-  .pie-chart .pie-segment-label,
-  .pie-chart .pie-label-connector,
   .bar-chart .bar-game-label,
   .bar-chart .bar-label-leader,
   .bubble-chart .bubble-label { display: none; }

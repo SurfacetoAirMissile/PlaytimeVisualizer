@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { colorForTitle, createBubbleLayout, createBubbleScene, fitBubbleTitle, MINIMUM_CHART_FONT_SIZE, selectBarLabelCandidates, truncatePieTitle } from "../js/charts.js";
+import { centerPieLabelRows, colorForTitle, createBubbleLayout, createBubbleScene, fitBubbleTitle, MINIMUM_CHART_FONT_SIZE, selectBarLabelCandidates, selectSameColorSeparatorBoundaries, truncatePieTitle } from "../js/charts.js";
 
 test("Jakobs chart colors stay in its wood, silver, and brass palette", () => {
   const originalDocument = globalThis.document;
@@ -71,6 +71,29 @@ test("bar labels cap the number shown and stop at very small segments", () => {
   ]).map(({ game }) => game.title), ["Large"]);
 });
 
+test("same-color separators require adjacent points to each exceed 0.5% share", () => {
+  const segments = [
+    { color: "red", share: 0.02 },
+    { color: "red", share: 0.005 },
+    { color: "blue", share: 0.02 },
+    { color: "blue", share: 0.006 },
+    { color: "green", share: 0.01 },
+  ];
+
+  assert.deepEqual(selectSameColorSeparatorBoundaries(segments), [2]);
+  assert.deepEqual(selectSameColorSeparatorBoundaries([
+    { color: "red", share: 0.02 },
+    { color: "blue", share: 0.02 },
+    { color: "red", share: 0.01 },
+  ]), []);
+  assert.deepEqual(selectSameColorSeparatorBoundaries([
+    { color: "red", share: 0.02 },
+    { color: "blue", share: 0.02 },
+    { color: "red", share: 0.01 },
+  ], true), [2]);
+  assert.deepEqual(selectSameColorSeparatorBoundaries([{ color: "red", share: 1 }], true), []);
+});
+
 test("pie labels stay on one line and truncate at 50 characters", () => {
   const title = "A game title that is deliberately much longer than fifty characters to test truncation";
 
@@ -79,6 +102,24 @@ test("pie labels stay on one line and truncate at 50 characters", () => {
   assert.equal(truncatePieTitle(title), `${Array.from(title).slice(0, 49).join("")}…`);
   assert.equal(Array.from(truncatePieTitle(title)).length, 50);
   assert.equal(truncatePieTitle("🎮".repeat(60)), `${"🎮".repeat(49)}…`);
+});
+
+test("pie leader-label groups are vertically centered while keeping readable row spacing", () => {
+  const labels = Array.from({ length: 5 }, (_, index) => ({ targetY: index * 40 }));
+  const rows = centerPieLabelRows(labels, 200, 20, 380, 18);
+
+  assert.deepEqual(rows.map(({ y }) => y), [164, 182, 200, 218, 236]);
+  assert.equal((rows[0].y + rows.at(-1).y) / 2, 200);
+  assert.ok(rows.every((row, index) => index === 0 || row.y - rows[index - 1].y === 18));
+});
+
+test("pie leader-label groups stay within the chart and shrink row spacing when needed", () => {
+  const labels = Array.from({ length: 6 }, () => ({}));
+  const rows = centerPieLabelRows(labels, 50, 10, 90, 20);
+
+  assert.equal(rows[0].y, 10);
+  assert.equal(rows.at(-1).y, 90);
+  assert.ok(rows.every((row, index) => index === 0 || row.y > rows[index - 1].y));
 });
 
 test("bubble labels either fit at the 12px minimum or are omitted", () => {

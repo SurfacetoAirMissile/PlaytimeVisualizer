@@ -12,6 +12,8 @@ const TOLERANCE = 0.002;
 const MAX_STEPS = 40;
 const STALL_WINDOW = 60;
 const STALL_PROGRESS = 0.0005;
+const GRAVITY_STRENGTH = 0.001;
+const MIN_SETTLE_SCALE = 0.97;
 const CACHE_LIMIT = 64;
 const HEX_DENSITY = Math.PI / Math.sqrt(12);
 const packCache = new Map();
@@ -72,7 +74,7 @@ function computePacking(radii, ratio) {
   let best = null;
   for (let attempt = 0; attempt < attempts; attempt += 1) {
     const candidate = packAttempt(radii, ratio, 0x9e3779b1 + attempt * 7919);
-    const packing = fitToAspect(radii, candidate.x, candidate.y, ratio);
+    const packing = settleBubblePacking(radii, fitToAspect(radii, candidate.x, candidate.y, ratio));
     if (!best || packing.height < best.height) best = packing;
   }
   return best;
@@ -278,6 +280,53 @@ function fitToAspect(radii, xs, ys, ratio) {
     positions: radii.map((_, index) => ({ x: xs[index] + offsetX, y: ys[index] + offsetY })),
     width,
     height,
+  };
+}
+
+/** Settle a valid maximum-size packing under gentle gravity without changing its box or bubble scale. */
+function settleBubblePacking(radii, packing) {
+  if (radii.length < 2) return packing;
+  const state = {
+    n: radii.length,
+    r: Float64Array.from(radii),
+    x: Float64Array.from(packing.positions, ({ x }) => x),
+    y: Float64Array.from(packing.positions, ({ y }) => y),
+    width: packing.width,
+    height: packing.height,
+    order: Int32Array.from({ length: radii.length }, (_, index) => index),
+    left: new Float64Array(radii.length),
+  };
+  const steps = Math.max(90, Math.min(300, Math.round(20000 / radii.length)));
+
+  for (let step = 0; step < steps; step += 1) {
+    const centerX = state.width / 2;
+    const centerY = state.height / 2;
+    for (let index = 0; index < state.n; index += 1) {
+      state.x[index] += (centerX - state.x[index]) * GRAVITY_STRENGTH;
+      state.y[index] += (centerY - state.y[index]) * GRAVITY_STRENGTH;
+    }
+    relaxSweep(state, 1);
+  }
+
+  // Finish with collision-only projections; gravity is removed here so the final layout can settle
+  // without overlaps instead of being pushed into the next one on every pass.
+  let supportedScale = 0;
+  for (let sweep = 0; sweep < 300; sweep += 1) {
+    relaxSweep(state, 1);
+    if (sweep % 10 === 9) {
+      supportedScale = certifiedScale(state, 1);
+      if (supportedScale >= 1 - 1e-8) break;
+    }
+  }
+  if (supportedScale === 0) supportedScale = certifiedScale(state, 1);
+  // Keep the original valid layout if this local settle cannot preserve nearly all of the shared scale.
+  if (supportedScale < MIN_SETTLE_SCALE) return packing;
+  const boxScale = supportedScale < 1 ? 1 / supportedScale : 1;
+
+  return {
+    width: packing.width * boxScale,
+    height: packing.height * boxScale,
+    positions: radii.map((_, index) => ({ x: state.x[index] * boxScale, y: state.y[index] * boxScale })),
   };
 }
 
