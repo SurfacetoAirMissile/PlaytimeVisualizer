@@ -33,6 +33,8 @@ test("share tokens round-trip selected dataset rows and the games-per-display se
     gameLimit: 2,
     displayLimitMode: "games",
     hoursLimit: null,
+    hoursMinLimit: 0,
+    hoursMaxLimit: null,
     datasets: [{
       displayName: "Library A",
       games: [
@@ -59,11 +61,56 @@ test("share tokens preserve first-hours display settings", async () => {
   assert.equal(decoded.gameLimit, 2);
 });
 
+test("share tokens preserve both hours-range bounds", async () => {
+  const token = await encodeShareToken({
+    version: 1,
+    gameLimit: 2,
+    displayLimitMode: "hours-range",
+    hoursMinLimit: 4.5,
+    hoursMaxLimit: 25.5,
+    datasets: snapshot.datasets,
+  });
+  const decoded = await decodeShareToken(token);
+  assert.equal(decoded.displayLimitMode, "hours-range");
+  assert.equal(decoded.hoursMinLimit, 4.5);
+  assert.equal(decoded.hoursMaxLimit, 25.5);
+});
+
 test("older share snapshots default to games mode and an unset hours cap", async () => {
   const token = await encodeShareToken({ version: 1, gameLimit: null, datasets: snapshot.datasets });
   const decoded = await decodeShareToken(token);
   assert.equal(decoded.displayLimitMode, "games");
   assert.equal(decoded.hoursLimit, null);
+  assert.equal(decoded.hoursMinLimit, 0);
+  assert.equal(decoded.hoursMaxLimit, null);
+});
+
+test("older hours-threshold shares normalize to a range", async () => {
+  const token = await encodeShareToken({
+    version: 1,
+    gameLimit: null,
+    displayLimitMode: "under-hours",
+    underHoursLimit: 12.5,
+    datasets: snapshot.datasets,
+  });
+  const decoded = await decodeShareToken(token);
+  assert.equal(decoded.displayLimitMode, "hours-range");
+  assert.equal(decoded.hoursMinLimit, 0);
+  assert.equal(decoded.hoursMaxLimit, 12.5);
+});
+
+test("older over-hours snapshots remain loadable", async () => {
+  const token = await encodeShareToken({
+    version: 1,
+    gameLimit: null,
+    displayLimitMode: "over-hours",
+    overHoursLimit: 12.5,
+    datasets: snapshot.datasets,
+  });
+  const decoded = await decodeShareToken(token);
+  assert.equal(decoded.displayLimitMode, "hours-range");
+  assert.equal(decoded.hoursMinLimit, 0);
+  assert.equal(decoded.hoursMaxLimit, 12.5);
 });
 
 test("share tokens preserve optional per-source playtime", async () => {
@@ -129,4 +176,12 @@ test("share codec rejects invalid, empty, and out-of-range data", async () => {
     hoursLimit: 0,
     datasets: snapshot.datasets,
   }), /invalid first-hours setting/);
+  await assert.rejects(() => encodeShareToken({
+    version: 1,
+    gameLimit: null,
+    displayLimitMode: "hours-range",
+    hoursMinLimit: 12,
+    hoursMaxLimit: 10,
+    datasets: snapshot.datasets,
+  }), /invalid hours-range bounds/);
 });

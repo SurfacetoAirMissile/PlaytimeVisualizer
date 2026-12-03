@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { selectFirstHours, selectTopGames } from "../js/game-filter.js";
+import { selectFirstHours, selectGamesByHoursRange, selectTopGames } from "../js/game-filter.js";
 
 test("selectTopGames keeps the most-played titles without mutating the source games", () => {
   const games = [
@@ -62,4 +62,22 @@ test("selectFirstHours clips source breakdowns proportionally and leaves unbound
   ]);
   assert.equal(selectFirstHours(games, 10), games);
   assert.deepEqual(selectFirstHours(games, 0), []);
+});
+
+test("selectGamesByHoursRange includes both bounds and keeps the source order untouched", () => {
+  const games = [
+    { title: "At minimum", hours: 3 },
+    { title: "Below", hours: 2.9 },
+    { title: "Middle", hours: 8 },
+    { title: "At maximum", hours: 12 },
+    { title: "Above", hours: 12.1 },
+  ];
+
+  assert.deepEqual(selectGamesByHoursRange(games, 3, 12), [
+    { title: "At maximum", hours: 12 },
+    { title: "Middle", hours: 8 },
+    { title: "At minimum", hours: 3 },
+  ]);
+  assert.equal(selectGamesByHoursRange(games).length, games.length);
+  assert.deepEqual(games.map((game) => game.title), ["At minimum", "Below", "Middle", "At maximum", "Above"]);
 });

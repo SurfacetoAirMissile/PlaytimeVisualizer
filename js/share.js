@@ -134,16 +134,32 @@ function normalizeSnapshot(snapshot) {
     throw new Error("The share contains an invalid games-per-display setting.");
   }
 
-  const displayLimitMode = snapshot.displayLimitMode ?? "games";
-  if (displayLimitMode !== "games" && displayLimitMode !== "hours") {
+  const savedDisplayLimitMode = snapshot.displayLimitMode ?? "games";
+  const isLegacyHoursThreshold = savedDisplayLimitMode === "under-hours" || savedDisplayLimitMode === "over-hours";
+  const displayLimitMode = isLegacyHoursThreshold ? "hours-range" : savedDisplayLimitMode;
+  if (!new Set(["games", "hours", "hours-range"]).has(displayLimitMode)) {
     throw new Error("The share contains an invalid display-limit mode.");
   }
   const hoursLimit = snapshot.hoursLimit ?? null;
   if (hoursLimit !== null && (!Number.isSafeInteger(hoursLimit) || hoursLimit < 1)) {
     throw new Error("The share contains an invalid first-hours setting.");
   }
+  const hoursMinLimit = isLegacyHoursThreshold ? 0 : snapshot.hoursMinLimit ?? 0;
+  const hoursMaxLimit = snapshot.hoursMaxLimit
+    ?? (savedDisplayLimitMode === "under-hours"
+      ? snapshot.underHoursLimit ?? null
+      : savedDisplayLimitMode === "over-hours"
+        ? snapshot.overHoursLimit ?? snapshot.underHoursLimit ?? 1
+        : null);
+  if (!Number.isFinite(hoursMinLimit) || hoursMinLimit < 0
+    || (hoursMaxLimit !== null && (!Number.isFinite(hoursMaxLimit) || hoursMaxLimit < 0))) {
+    throw new Error("The share contains invalid hours-range bounds.");
+  }
+  if (hoursMaxLimit !== null && hoursMinLimit > hoursMaxLimit) {
+    throw new Error("The share contains invalid hours-range bounds.");
+  }
 
-  return { version: 1, gameLimit, displayLimitMode, hoursLimit, datasets };
+  return { version: 1, gameLimit, displayLimitMode, hoursLimit, hoursMinLimit, hoursMaxLimit, datasets };
 }
 
 function normalizeSourceHours(sourceHours, expectedHours, datasetIndex, gameIndex) {

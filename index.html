@@ -138,13 +138,19 @@
               <p id="game-limit-hint">Set a shared cap on the most-played titles in each file.</p>
             </div>
             <div class="game-limit-control">
+              <output id="game-limit-value" for="game-limit hours-limit hours-min-limit hours-max-limit" aria-live="polite">1 / 1</output>
+              <input id="game-limit" type="range" min="1" max="1" value="1" step="1" aria-label="Display limit" aria-describedby="game-limit-hint">
+              <div id="hours-range-control" class="hours-range-control" hidden>
+                <div class="hours-range-track" aria-hidden="true"></div>
+                <input id="hours-min-limit" type="range" min="0" max="1" value="0" step="any" aria-label="Minimum hours" aria-describedby="game-limit-hint">
+                <input id="hours-max-limit" type="range" min="0" max="1" value="1" step="any" aria-label="Maximum hours" aria-describedby="game-limit-hint">
+              </div>
+              <input id="hours-limit" type="number" min="1" max="1" value="1" step="1" inputmode="decimal" aria-label="First X hours" aria-describedby="game-limit-hint" hidden>
               <select id="display-limit-mode" aria-label="Display limit mode" aria-describedby="game-limit-hint">
                 <option value="games">Games per display</option>
                 <option value="hours">First X hours</option>
+                <option value="hours-range">Hours range</option>
               </select>
-              <output id="game-limit-value" for="game-limit hours-limit" aria-live="polite">1 / 1</output>
-              <input id="game-limit" type="range" min="1" max="1" value="1" step="1" aria-label="Display limit" aria-describedby="game-limit-hint">
-              <input id="hours-limit" type="number" min="1" max="1" value="1" step="1" inputmode="numeric" aria-label="First X hours" aria-describedby="game-limit-hint" hidden>
             </div>
           </div>
           <section class="shared-game-comparison" aria-labelledby="shared-game-heading">
@@ -224,21 +230,30 @@
             <div class="chart-groups">
               <section class="chart-type-group" aria-labelledby="bar-group-heading">
                 <div class="report-group-heading">
-                  <h3 id="bar-group-heading">Hours by game</h3>
+                  <div class="report-group-title">
+                    <h3 id="bar-group-heading">Hours by game</h3>
+                    <label class="chart-label-toggle"><input id="bar-label-toggle" type="checkbox" aria-label="Show labels on hours-by-game charts"><span>Show labels</span></label>
+                  </div>
                   <span>Common total scale · ticks show hours</span>
                 </div>
                 <div id="bar-displays" class="chart-display-grid" data-chart-group="bar"></div>
               </section>
               <section class="chart-type-group" aria-labelledby="pie-group-heading">
                 <div class="report-group-heading">
-                  <h3 id="pie-group-heading">Playtime share</h3>
+                  <div class="report-group-title">
+                    <h3 id="pie-group-heading">Playtime share</h3>
+                    <label class="chart-label-toggle"><input id="pie-label-toggle" type="checkbox" aria-label="Show labels on playtime-share charts"><span>Show labels</span></label>
+                  </div>
                   <span>Pie displays</span>
                 </div>
                 <div id="pie-displays" class="chart-display-grid" data-chart-group="pie"></div>
               </section>
               <section class="chart-type-group" aria-labelledby="bubble-group-heading">
                 <div class="report-group-heading">
-                  <h3 id="bubble-group-heading">Playtime by title</h3>
+                  <div class="report-group-title">
+                    <h3 id="bubble-group-heading">Playtime by title</h3>
+                    <label class="chart-label-toggle"><input id="bubble-label-toggle" type="checkbox" aria-label="Show labels on playtime-by-title charts"><span>Show labels</span></label>
+                  </div>
                   <span>Bubble area represents hours</span>
                 </div>
                 <div id="bubble-displays" class="chart-display-grid" data-chart-group="bubble"></div>

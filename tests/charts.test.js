@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { colorForTitle, createBubbleLayout, createBubbleLayoutView } from "../js/charts.js";
+import { colorForTitle, createBubbleLayout, createBubbleScene, fitBubbleTitle, MINIMUM_CHART_FONT_SIZE, selectBarLabelCandidates, truncatePieTitle } from "../js/charts.js";
 
 test("Jakobs chart colors stay in its wood, silver, and brass palette", () => {
   const originalDocument = globalThis.document;
@@ -42,6 +42,52 @@ test("manufacturer themes use their own chart palettes", () => {
   }
 });
 
+test("bar labels prioritize large segments and can extend beyond their own segment", () => {
+  const segments = [
+    { game: { title: "A label wider than this segment" }, width: 20 },
+    { game: { title: "Largest game title" }, width: 240 },
+    { game: { title: "Middle" }, width: 120 },
+    { game: { title: "Tiny" }, width: 13 },
+  ];
+
+  assert.deepEqual(selectBarLabelCandidates(segments).map(({ game }) => game.title), [
+    "Largest game title",
+    "Middle",
+    "A label wider than this segment",
+  ]);
+});
+
+test("bar labels cap the number shown and stop at very small segments", () => {
+  const segments = [
+    ...Array.from({ length: 10 }, (_, index) => ({ game: { title: `Game ${index}` }, width: 40 - index })),
+  ];
+
+  assert.equal(selectBarLabelCandidates(segments).length, 8);
+  assert.equal(selectBarLabelCandidates(segments, 20).length, 10);
+  assert.deepEqual(selectBarLabelCandidates([
+    { game: { title: "Large" }, width: 45 },
+    { game: { title: "Too small" }, width: 13 },
+    { game: { title: "Even smaller" }, width: 8 },
+  ]).map(({ game }) => game.title), ["Large"]);
+});
+
+test("pie labels stay on one line and truncate at 50 characters", () => {
+  const title = "A game title that is deliberately much longer than fifty characters to test truncation";
+
+  assert.equal(truncatePieTitle("A short title"), "A short title");
+  assert.equal(truncatePieTitle("x".repeat(50)), "x".repeat(50));
+  assert.equal(truncatePieTitle(title), `${Array.from(title).slice(0, 49).join("")}…`);
+  assert.equal(Array.from(truncatePieTitle(title)).length, 50);
+  assert.equal(truncatePieTitle("🎮".repeat(60)), `${"🎮".repeat(49)}…`);
+});
+
+test("bubble labels either fit at the 12px minimum or are omitted", () => {
+  assert.equal(MINIMUM_CHART_FONT_SIZE, 12);
+  assert.equal(fitBubbleTitle("Tiny", 3, 1, 1), null);
+  assert.equal(fitBubbleTitle("A readable bubble", 52, 1, 1)?.fontSize, 12);
+  assert.equal(fitBubbleTitle("A readable bubble", 52, 0.1, 0.1), null);
+});
+
 test("bubble layouts use the same hours-to-radius scale across datasets", () => {
   const maxHours = 16;
   const largest = createBubbleLayout({
@@ -53,49 +99,40 @@ test("bubble layouts use the same hours-to-radius scale across datasets", () => 
 
   assert.equal(largest.bubbles[0].radius, 52);
   assert.equal(smaller.bubbles[0].radius, 26);
-  assert.equal(largest.extent, 52);
-  assert.equal(smaller.extent, 26);
 });
 
-test("bubble layouts ignore zero-hour titles", () => {
+test("bubble layouts ignore zero-hour titles and order bubbles by hours", () => {
+  const empty = createBubbleLayout({ games: [{ title: "Zero", hours: 0 }] }, 0);
+  assert.deepEqual(empty.bubbles, []);
+
   const layout = createBubbleLayout({
-    games: [{ title: "Zero", hours: 0 }],
-  }, 0);
-
-  assert.deepEqual(layout.bubbles, []);
-  assert.equal(layout.extent, 0);
+    games: [{ title: "Small", hours: 4 }, { title: "Large", hours: 16 }, { title: "Zero", hours: 0 }],
+  }, 16);
+  assert.deepEqual(layout.bubbles.map((bubble) => bubble.title), ["Large", "Small"]);
 });
 
-test("bubble layout views reuse cached positions for a visible prefix", () => {
-  const games = [
-    { title: "Largest", hours: 16 },
-    { title: "Middle", hours: 9 },
-    { title: "Smallest", hours: 4 },
-  ];
-  const layout = createBubbleLayout({ games }, 16);
-  const visible = createBubbleLayoutView(layout, games.slice(0, 2).map((game) => ({ ...game })));
+test("bubble layouts size a clipped final game by its clipped hours", () => {
+  const layout = createBubbleLayout({
+    games: [{ title: "Clipped", hours: 4, originalHours: 16 }],
+  }, 16);
 
-  assert.deepEqual(visible.bubbles.map((game) => game.title), ["Largest", "Middle"]);
-  visible.bubbles.forEach((game) => {
-    const original = layout.bubbles.find((bubble) => bubble.title === game.title);
-    assert.equal(game.x, original.x);
-    assert.equal(game.y, original.y);
-    assert.equal(game.radius, original.radius);
-  });
+  assert.equal(layout.bubbles[0].radius, 26);
 });
 
-test("bubble layout views resize a clipped final game without repacking", () => {
-  const games = [
-    { title: "Largest", hours: 16 },
-    { title: "Next", hours: 9 },
-  ];
-  const layout = createBubbleLayout({ games }, 16);
-  const clipped = { ...games[0], hours: 4, originalHours: 16 };
-  const view = createBubbleLayoutView(layout, [clipped]);
+test("bubble scenes place every dataset in one shared box at one scale", () => {
+  const big = createBubbleLayout({
+    games: Array.from({ length: 20 }, (_, index) => ({ title: `Big ${index}`, hours: 100 - index * 3 })),
+  }, 100);
+  const small = createBubbleLayout({ games: [{ title: "Only", hours: 25 }] }, 100);
+  const scene = createBubbleScene([big, small]);
 
-  assert.equal(view.bubbles.length, 1);
-  assert.equal(view.bubbles[0].hours, 4);
-  assert.equal(view.bubbles[0].radius, 26);
-  assert.equal(view.bubbles[0].x, layout.bubbles[0].x);
-  assert.equal(view.bubbles[0].y, layout.bubbles[0].y);
+  const first = scene.place(0, 1.5);
+  const second = scene.place(1, 1.5);
+  assert.equal(first.width, second.width);
+  assert.equal(first.height, second.height);
+  assert.ok(Math.abs(first.width / first.height - 1.5) < 1e-9);
+  assert.equal(first.positions.length, big.bubbles.length);
+  assert.equal(second.positions.length, 1);
+  assert.ok(Math.abs(second.positions[0].x - second.width / 2) < 1e-9);
+  assert.ok(Math.abs(second.positions[0].y - second.height / 2) < 1e-9);
 });

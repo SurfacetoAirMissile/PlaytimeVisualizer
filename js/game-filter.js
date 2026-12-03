@@ -32,3 +32,10 @@ export function selectFirstHours(games, limit = Infinity) {
   }
   return selected;
 }
+
+/** Return games inside an inclusive hours range, ordered from most to least played. */
+export function selectGamesByHoursRange(games, minimum = 0, maximum = Infinity) {
+  return games
+    .filter((game) => game.hours >= minimum && game.hours <= maximum)
+    .sort((left, right) => right.hours - left.hours);
+}
