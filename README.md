@@ -1,5 +1,6 @@
 # Playtime Visualizer
 
+https://surfacetoairmissile.github.io/PlaytimeVisualizer/
 Playtime Visualizer includes a browser-based report page with CSV and image import, plus a Python command-line tool for turning Steam playtime CSVs into useful visualizations.
 
 ## Browser app
